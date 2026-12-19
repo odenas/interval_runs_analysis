@@ -13,7 +13,7 @@ class WorkoutPhase:
 class WorkoutConfig:
     phases: List[WorkoutPhase]
     name: str
-    
+
     @property
     def total_duration(self) -> int:
         return sum(p.duration_sec for p in self.phases)
@@ -67,6 +67,6 @@ xtrainer_4x4 = WorkoutConfig(phases=[
     WorkoutPhase(f"R1", 180, 'low'), WorkoutPhase(f"S1", 180, 'high'),
     WorkoutPhase(f"R2", 180, 'low'), WorkoutPhase(f"S2", 180, 'high'),
     WorkoutPhase(f"R3", 180, 'low'), WorkoutPhase(f"S3", 180, 'high'),
-    WorkoutPhase(f"R3", 180, 'low'), WorkoutPhase(f"S3", 180, 'high'),
+    WorkoutPhase(f"R4", 180, 'low'), WorkoutPhase(f"S4", 180, 'high'),
     WorkoutPhase("Cd", 120, 'cooldown')
 ], name="xtrainer_4x4")
