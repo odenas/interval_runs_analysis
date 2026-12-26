@@ -1,0 +1,133 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+import arviz as az
+import numpy as np
+import pandas as pd
+
+from cardiac_cost import CardiacCostCharts
+from sessions import SessionOptions, discover_sessions, load_report, read_session
+from workout import (
+    AnalysisConfig,
+    full_workout,
+    l2h2_4x4,
+    l3h1_4x4,
+    repeated_efforts,
+    xtrainer_4x4,
+)
+
+
+class SessionTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.stamp = '2027-01-01_12-00-00'
+        self.path = self.root / f'polar_{self.stamp}.csv'
+        self.hr = np.arange(1100) % 40 + 110
+        self.data = pd.DataFrame({'Time': pd.to_timedelta(np.arange(1100), unit='s'), 'HR (bpm)': self.hr})
+        self.save()
+
+    def save(self):
+        self.path.write_text('Name\nTest\n' + self.data.to_csv(index=False))
+
+    def test_discovery_and_alignment(self):
+        path, options = discover_sessions(self.root)[self.stamp]
+        self.assertEqual(options.workout, l3h1_4x4)
+        self.assertEqual(discover_sessions(self.root, {self.stamp: None}), {})
+        time, hr, knots = read_session(path, SessionOptions(recording_offset_sec=-5))
+        np.testing.assert_array_equal(hr, self.hr)
+        np.testing.assert_array_equal(time, np.arange(1100) - 5)
+        self.assertEqual(knots[0, 0], -5)
+        self.assertEqual(knots[-1, 0], time[-1])
+
+    def test_physical_windows_and_selection(self):
+        for workout, duration in [(l3h1_4x4, 1080), (l2h2_4x4, 1080), (xtrainer_4x4, 1560)]:
+            self.assertEqual(workout.total_duration, duration)
+            self.assertEqual(workout.get_cooldown_window()[0], duration - 120)
+            self.assertEqual([p.name for p in repeated_efforts.selected_phases(workout)],
+                             ['S1', 'R2', 'S2', 'R3', 'S3', 'R4', 'S4', 'Cd'])
+            self.assertEqual(AnalysisConfig(exclude_initial_reps=1).selected_phases(workout), workout.phases[2:])
+            self.assertEqual(full_workout.selected_phases(workout), workout.phases)
+            with self.assertRaises(ValueError):
+                AnalysisConfig(4).selected_phases(workout)
+
+    @patch('bspline_model.fit_bayesian_spline')
+    def test_analysis_reuses_fit_and_physical_clock(self, fit):
+        t = np.arange(len(self.hr)) - 10
+        mu = np.broadcast_to(170 - np.abs(t - 960) / 2, (2, 500, len(t)))
+        accel = np.broadcast_to(np.where(t == 30, 5., -1.), mu.shape)
+        fit.return_value = az.from_dict(posterior={'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
+                                        observed_data={'obs': self.hr})
+        report = load_report(directory=self.root, overrides={self.stamp: SessionOptions(recording_offset_sec=-10)})
+        full = report.with_analysis(full_workout)
+        self.assertIs(report.sessions[0].model, full.sessions[0].model)
+        self.assertEqual(full.sessions[0].get_acceleration_peaks()[0][1].median, 5)
+        self.assertEqual(report.sessions[0].get_acceleration_peaks()[0][1].median, -1)
+        for view in (full, report):
+            self.assertEqual(view.sessions[0].get_hrr60()[1].median, 30)
+        charts = CardiacCostCharts(report)
+        self.assertEqual(charts.history().data[0].name, 'R2')
+        differences = [t.name for t in charts.differences().data]
+        self.assertIn('R4 − R2', differences)
+        self.assertIn('S4 − S1', differences)
+        self.assertEqual(charts.heatmap().data[0].x[0], 'S1')
+        self.assertAlmostEqual(charts.stats['S4'][0, 0], 155)
+        no_cd = report.with_analysis(AnalysisConfig(include_cooldown=False))
+        self.assertIsNone(no_cd.sessions[0].hrr60_samples())
+        self.assertNotIn('Cd', no_cd.sessions[0].get_cardiac_costs().interval.values)
+        fit.assert_called_once()
+
+    def test_missing_second(self):
+        self.data = self.data.drop(5)
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'without gaps'):
+            read_session(self.path, SessionOptions())
+
+    @patch('bspline_model.fit_bayesian_spline')
+    def test_new_cache_and_stale_inputs(self, fit):
+        mu = np.broadcast_to(self.hr, (2, 500, len(self.hr)))
+        fit.return_value = az.from_dict(posterior={'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},
+                                        observed_data={'obs': self.hr})
+        first = load_report(directory=self.root).sessions[0]
+        cached = load_report(directory=self.root).sessions[0]
+        np.testing.assert_array_equal(first.post_mu, cached.post_mu)
+        with self.assertRaisesRegex(ValueError, 'knot settings'):
+            load_report(directory=self.root, overrides={self.stamp: SessionOptions(spacing=30)})
+        self.data.loc[0, 'HR (bpm)'] += 1
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'observations differ'):
+            load_report(directory=self.root)
+        fit.assert_called_once()
+
+
+class CardiacCostTests(unittest.TestCase):
+    def setUp(self):
+        sessions = []
+        for day in (1, 2):
+            session = Mock(session_id=f'2026-01-0{day}')
+            session.get_cardiac_costs.return_value = pd.concat([
+                pd.DataFrame({'session_id': session.session_id, 'interval': p.name,
+                                  'cc': 300 + np.arange(21) + day * 20 + i * 5})
+                for i, p in enumerate(l3h1_4x4.phases) if day == 2 or p.name != 'Cd'])
+            sessions.append(session)
+        self.charts = CardiacCostCharts(Mock(sessions=sessions, selected_phases=l3h1_4x4.phases))
+
+    def test_paired_differences(self):
+        traces = {t.name: t for t in self.charts.differences().data}
+        np.testing.assert_allclose(traces['R3 − R1'].y, [20, 20])
+        np.testing.assert_allclose(traces['R3 − R1'].customdata, [[20, 20], [20, 20]])
+        np.testing.assert_allclose(traces['R3 − R2'].y, [10, 10])
+
+    def test_units_and_missing_cooldown(self):
+        history = self.charts.history()
+        bpm = history.layout.updatemenus[2].buttons[1].args[0]
+        np.testing.assert_allclose(bpm['y'][0], np.array(history.data[0].y) / 3)
+        self.assertTrue(np.isnan(history.data[-1].y[0]))
+        median, average, baseline = self.charts.heatmap().data
+        self.assertTrue(np.isnan(median.z[0, -1]))
+        self.assertEqual(baseline.z[1, -1], 0)
+        self.assertAlmostEqual(median.z[0, 0], 100 * (330 / 340 - 1))
+        self.assertAlmostEqual(average.z[0, 0], 110)

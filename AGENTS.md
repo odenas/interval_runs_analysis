@@ -1,0 +1,7 @@
+Run work.ipynb from the repo root in the agentic_ai Conda environment. Verify with `conda run -n agentic_ai python -B -m unittest -v test_sessions`. Use MPLBACKEND=Agg for headless plot checks.
+
+WorkoutConfig always describes four physical pairs plus cooldown. The default l3h1_4x4 is also available under the legacy standard_3x4 alias. Use analysis=repeated_efforts (default) or full_workout, or switch via report.with_analysis without sampling. Select phases by name from report.selected_phases, never by trimming observations. R1 is onset, not active recovery. repeated_efforts excludes only R1, keeping S1–S4 and R2–R4. AnalysisConfig(exclude_initial_reps=1) skips the complete first pair.
+
+Polar filenames end in YYYY-MM-DD_HH-MM-SS.CSV (case-insensitive extension). Timestamp-keyed SessionOptions overrides specify the workout and recording_offset_sec (positive when recording starts late, negative when early); None excludes. read_session requires 1 Hz sampling, preserves workout time for missing edge readings and rejects internal gaps. Check the September 11 offset before interpreting that session.
+
+Fits use time relative to the first usable sample; sessions.load_report maps them back to physical time. Cache paths are sibling .nc files, or .full.nc for PARTIAL_LEGACY_FITS. Missing caches trigger sampling. load_cache=False fits in memory without updating the cache. Patch bspline_model.fit_bayesian_spline to raise when checking cached sessions. Never overwrite legacy traces during migration.

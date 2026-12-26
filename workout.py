@@ -1,6 +1,5 @@
 
 from dataclasses import dataclass
-from typing import List, Tuple
 
 
 @dataclass(frozen=True)
@@ -11,7 +10,7 @@ class WorkoutPhase:
 
 @dataclass(frozen=True)
 class WorkoutConfig:
-    phases: List[WorkoutPhase]
+    phases: list[WorkoutPhase]
     name: str
 
     @property
@@ -24,7 +23,7 @@ class WorkoutConfig:
             yield phase, (current_time, current_time + phase.duration_sec)
             current_time += phase.duration_sec
 
-    def get_windows(self, intensity: str) -> List[Tuple[int, int]]:
+    def get_windows(self, intensity: str) -> list[tuple[int, int]]:
         """Calculates (start, end) timestamps for all intervals of given intensity."""
         windows = []
         for phase, (start, end) in self.iter_phases():
@@ -32,7 +31,7 @@ class WorkoutConfig:
                 windows.append((start, end))
         return windows
 
-    def get_cooldown_window(self) -> Tuple[int, int]:
+    def get_cooldown_window(self) -> tuple[int, int]:
         """Calculates the recovery window (start of cooldown to 60s in)."""
         current_time = 0
         for phase in self.phases:
@@ -47,26 +46,37 @@ class WorkoutConfig:
 
 
 
+@dataclass(frozen=True)
+class AnalysisConfig:
+    exclude_initial_reps: int = 0
+    include_cooldown: bool = True
+    exclude_onset: bool = True
+
+    def selected_phases(self, workout: WorkoutConfig):
+        starts = [i for i, p in enumerate(workout.phases) if p.intensity == 'low']
+        if not 0 <= self.exclude_initial_reps < len(starts):
+            raise ValueError('Select at least one repetition and exclude a nonnegative number')
+        start = starts[self.exclude_initial_reps]
+        if self.exclude_onset and self.exclude_initial_reps == 0:
+            start += 1
+        return [phase for phase in workout.phases[start:]
+                if self.include_cooldown or phase.intensity != 'cooldown']
+
+
+full_workout = AnalysisConfig(exclude_onset=False)
+repeated_efforts = AnalysisConfig()
+
+
+def _interval_workout(name, low, high):
+    phases = []
+    for i in range(1, 5):
+        phases.extend([WorkoutPhase(f'R{i}', low, 'low'), WorkoutPhase(f'S{i}', high, 'high')])
+    return WorkoutConfig(phases + [WorkoutPhase('Cd', 120, 'cooldown')], name)
+
+
+l3h1_4x4 = _interval_workout('l3h1_4x4', 180, 60)
+l2h2_4x4 = _interval_workout('l2h2_4x4', 120, 120)
+xtrainer_4x4 = _interval_workout('xtrainer_4x4', 180, 180)
+
 # Your current specific workout: 3 reps of (3m low, 1m high) + 2m cooldown
-standard_3x4 = WorkoutConfig(phases=[
-    WorkoutPhase(f"R1", 180, 'low'), WorkoutPhase(f"S1", 60, 'high'),
-    WorkoutPhase(f"R2", 180, 'low'), WorkoutPhase(f"S2", 60, 'high'),
-    WorkoutPhase(f"R3", 180, 'low'), WorkoutPhase(f"S3", 60, 'high'),
-    WorkoutPhase("Cd", 120, 'cooldown')
-], name="standard_3x4")
-
-l2h2_4x4 = WorkoutConfig(phases=[
-    WorkoutPhase(f"R1", 120, 'low'), WorkoutPhase(f"S1", 120, 'high'),
-    WorkoutPhase(f"R2", 120, 'low'), WorkoutPhase(f"S2", 120, 'high'),
-    WorkoutPhase(f"R3", 120, 'low'), WorkoutPhase(f"S3", 120, 'high'),
-    WorkoutPhase(f"R4", 120, 'low'), WorkoutPhase(f"S4", 120, 'high'),
-    WorkoutPhase("Cd", 120, 'cooldown')
-], name="l2h2_4x4")
-
-xtrainer_4x4 = WorkoutConfig(phases=[
-    WorkoutPhase(f"R1", 180, 'low'), WorkoutPhase(f"S1", 180, 'high'),
-    WorkoutPhase(f"R2", 180, 'low'), WorkoutPhase(f"S2", 180, 'high'),
-    WorkoutPhase(f"R3", 180, 'low'), WorkoutPhase(f"S3", 180, 'high'),
-    WorkoutPhase(f"R4", 180, 'low'), WorkoutPhase(f"S4", 180, 'high'),
-    WorkoutPhase("Cd", 120, 'cooldown')
-], name="xtrainer_4x4")
+standard_3x4 = l3h1_4x4
