@@ -39,14 +39,6 @@ OVERRIDES = {
 }
 
 
-PARTIAL_LEGACY_FITS = {
-    '2025-12-24_18-32-17', '2025-12-30_11-32-46', '2026-01-02_17-45-25',
-    '2026-01-05_16-54-37', '2026-01-07_17-13-36', '2026-01-15_16-59-15',
-    '2026-01-18_16-31-02', '2026-01-29_17-17-32', '2026-02-03_17-40-57',
-    '2026-02-11_17-17-27',
-}
-
-
 def discover_sessions(directory='polar_data', overrides=None):
     options = OVERRIDES | (overrides or {})
     sessions = {}
@@ -96,8 +88,7 @@ def load_report(workout=l3h1_4x4, directory='polar_data', overrides=None, load_c
         time, hr, knots = read_session(path, opt)
         if stamp == '2026-09-11_16-36-35' and not opt.recording_offset_sec:
             warnings.warn(f'{stamp}: verify recording offset; last peak appears early', stacklevel=2)
-        suffix = '.full.nc' if stamp in PARTIAL_LEGACY_FITS else '.nc'
-        cache_path = path.with_suffix(suffix) if load_cache else None
+        cache_path = path.with_suffix('.nc') if load_cache else None
         model = BsplineModel(knots - time[0], time - time[0], hr, load_cache=load_cache,
                              cache_path=cache_path)
         label = stamp[:10]
