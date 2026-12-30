@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.cardiac_cost import CardiacCostCharts
-from interval_runs_analysis.sessions import SESSION_OPTIONS, SessionOptions, discover_sessions, load_report, read_session
+from interval_runs_analysis.sessions import SESSION_OPTIONS, TreadmillReport, discover_sessions, read_session
 from interval_runs_analysis.workout import (
     AnalysisConfig,
     full_workout,
@@ -40,8 +40,8 @@ class SessionTests(unittest.TestCase):
 
     def test_discovery_and_alignment(self):
         path, options = discover_sessions(self.root)[self.stamp]
-        self.assertEqual(options.workout, l3h1_4x4)
-        time, hr = read_session(path, SessionOptions(recording_offset_sec=-5))
+        self.assertEqual(options, {})
+        time, hr = read_session(path, recording_offset_sec=-5)
         np.testing.assert_array_equal(hr, self.hr)
         np.testing.assert_array_equal(time, np.arange(1100) - 5)
         self.set_options(None)
@@ -65,8 +65,8 @@ class SessionTests(unittest.TestCase):
         accel = np.broadcast_to(np.where(t == 30, 5., -1.), mu.shape)
         fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
                                          'observed_data': {'obs': self.hr}})
-        self.set_options(SessionOptions(recording_offset_sec=-10))
-        report = load_report(directory=self.root)
+        self.set_options({'recording_offset_sec': -10})
+        report = TreadmillReport.load(directory=self.root)
         full = report.with_analysis(full_workout)
         self.assertIs(report.sessions[0].model, full.sessions[0].model)
         for view in (full, report):
@@ -98,7 +98,7 @@ class SessionTests(unittest.TestCase):
         fit.return_value = az.from_dict({'posterior': {'mu': np.broadcast_to(self.hr, (2, 500, len(t))),
                                                        'accel': np.broadcast_to(accel, (2, 500, len(t)))},
                                          'observed_data': {'obs': self.hr}})
-        phase, peak = load_report(directory=self.root).sessions[0].get_acceleration_peaks()[0]
+        phase, peak = TreadmillReport.load(directory=self.root).sessions[0].get_acceleration_peaks()[0]
         self.assertEqual((phase.name, peak.median), ('S1', 2))
 
     @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
@@ -109,11 +109,11 @@ class SessionTests(unittest.TestCase):
         values = np.broadcast_to(hr, (2, 500, len(hr)))
         fit.return_value = az.from_dict({'posterior': {'mu': values, 'accel': values}, 'observed_data': {'obs': hr}})
         with self.assertWarnsRegex(UserWarning, 'jumps.*at 130s'):
-            self.assertEqual(len(load_report(directory=self.root, load_cache=False).sessions), 1)
+            self.assertEqual(len(TreadmillReport.load(directory=self.root, load_cache=False).sessions), 1)
 
         def marked(*phases):
-            self.set_options(SessionOptions(bad_phases=phases))
-            return load_report(directory=self.root, load_cache=False)
+            self.set_options({'bad_phases': phases})
+            return TreadmillReport.load(directory=self.root, load_cache=False)
 
         report = marked('S1').with_analysis(full_workout)
         session = report.sessions[0]
@@ -127,26 +127,37 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unknown bad_phases'):
             marked('S9')
 
+    def test_misspelled_options_are_rejected(self):
+        self.set_options({'bad_phase': ('S1',)})
+        with self.assertRaisesRegex(TypeError, 'bad_phase'):
+            TreadmillReport.load(directory=self.root)
+
+    def test_start_includes_missing_first_readings(self):
+        self.data['HR (bpm)'] = self.data['HR (bpm)'].astype(float)
+        self.data.loc[:19, 'HR (bpm)'] = np.nan
+        self.save()
+        self.assertEqual(read_session(self.path, recording_offset_sec=5)[0][0], 25)
+
     def test_missing_second(self):
         self.data = self.data.drop(5)
         self.save()
         with self.assertRaisesRegex(ValueError, 'without gaps'):
-            read_session(self.path, SessionOptions())
+            read_session(self.path)
 
     @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
     def test_new_cache_and_stale_inputs(self, fit):
         mu = np.broadcast_to(self.hr, (2, 500, len(self.hr)))
         fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},
                                          'observed_data': {'obs': self.hr}})
-        first = load_report(directory=self.root).sessions[0]
-        cached = load_report(directory=self.root).sessions[0]
+        first = TreadmillReport.load(directory=self.root).sessions[0]
+        cached = TreadmillReport.load(directory=self.root).sessions[0]
         np.testing.assert_array_equal(first.post_mu, cached.post_mu)
         with self.assertRaisesRegex(ValueError, 'knot settings'):
-            load_report(directory=self.root, knot_spacing=30)
+            TreadmillReport.load(directory=self.root, knot_spacing=30)
         self.data.loc[0, 'HR (bpm)'] += 1
         self.save()
         with self.assertRaisesRegex(ValueError, 'observations differ'):
-            load_report(directory=self.root)
+            TreadmillReport.load(directory=self.root)
         fit.assert_called_once()
 
 

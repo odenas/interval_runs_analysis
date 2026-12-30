@@ -183,8 +183,8 @@ def create_date_selector_dashboard(analytics_list):
     if not analytics_list:
         raise ValueError('Select at least one session')
     template = 'plotly_white'
-    config = analytics_list[0].config
-    if any(s.config != config for s in analytics_list):
+    config = analytics_list[0].workout
+    if any(s.workout != config for s in analytics_list):
         raise ValueError('Select one workout schedule for the dashboard')
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,  vertical_spacing=0.1, x_title="Time (Seconds)")
 

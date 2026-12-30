@@ -4,7 +4,7 @@ from .bspline_model import (
 )
 from .cardiac_cost import CardiacCostCharts
 from .dashboard import create_date_selector_dashboard
-from .sessions import SessionOptions, load_report
+from .sessions import TreadmillAnalytic, TreadmillReport
 from .workout import AnalysisConfig, WorkoutConfig, WorkoutPhase
 
 __all__ = [
@@ -12,9 +12,9 @@ __all__ = [
     "BsplineModel",
     "CardiacCostCharts",
     "MedianHdi",
-    "SessionOptions",
+    "TreadmillAnalytic",
+    "TreadmillReport",
     "WorkoutConfig",
     "WorkoutPhase",
     "create_date_selector_dashboard",
-    "load_report",
 ]

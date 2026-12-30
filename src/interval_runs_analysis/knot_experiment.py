@@ -12,7 +12,7 @@ from scipy.stats import t as student_t
 
 from . import bspline_model
 from .bspline_model import MedianHdi
-from .sessions import discover_sessions, load_report
+from .sessions import TreadmillReport, discover_sessions
 from .workout import l3h1_4x4
 
 CURRENT = 'current'
@@ -20,8 +20,9 @@ CURRENT = 'current'
 
 def load_variants(spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data', cache='knots_experiment'):
     """Reports for the current knots and for each constant spacing, which are cached apart from directory."""
-    reports = {CURRENT: load_report(workout, directory)}
-    paths = [path for path, opt in discover_sessions(directory).values() if opt.workout == workout]
+    reports = {CURRENT: TreadmillReport.load(workout, directory)}
+    paths = [path for path, options in discover_sessions(directory).values()
+             if options.get('workout', l3h1_4x4) == workout]
     for spacing in spacings:
         folder = Path(cache) / f'{spacing}s'
         folder.mkdir(parents=True, exist_ok=True)
@@ -29,7 +30,7 @@ def load_variants(spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data
             link = folder / path.name
             if not link.exists():
                 link.symlink_to(os.path.relpath(path, folder))
-        reports[f'{spacing}s'] = load_report(workout, folder, knot_spacing=spacing)
+        reports[f'{spacing}s'] = TreadmillReport.load(workout, folder, knot_spacing=spacing)
     return reports
 
 
@@ -85,7 +86,7 @@ def fitness_metrics(report):
         sprints = [phase.name for phase in session.selected_phases if phase.intensity == 'high']
         first, last = peaks.get(sprints[0]), peaks.get(sprints[-1])
         costs = session.get_cardiac_costs()
-        durations = {phase.name: phase.duration_sec for phase in session.config.phases}
+        durations = {phase.name: phase.duration_sec for phase in session.workout.phases}
         draws = {'First punch': first, 'Last punch': last,
                  'Last − first punch': None if first is None or last is None else last - first,
                  'HRR60': session.hrr60_samples()}
