@@ -59,8 +59,8 @@ class SessionTests(unittest.TestCase):
         t = np.arange(len(self.hr)) - 10
         mu = np.broadcast_to(170 - np.abs(t - 960) / 2, (2, 500, len(t)))
         accel = np.broadcast_to(np.where(t == 30, 5., -1.), mu.shape)
-        fit.return_value = az.from_dict(posterior={'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
-                                        observed_data={'obs': self.hr})
+        fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
+                                         'observed_data': {'obs': self.hr}})
         report = load_report(directory=self.root, overrides={self.stamp: SessionOptions(recording_offset_sec=-10)})
         full = report.with_analysis(full_workout)
         self.assertIs(report.sessions[0].model, full.sessions[0].model)
@@ -89,8 +89,8 @@ class SessionTests(unittest.TestCase):
     @patch('bspline_model.fit_bayesian_spline')
     def test_new_cache_and_stale_inputs(self, fit):
         mu = np.broadcast_to(self.hr, (2, 500, len(self.hr)))
-        fit.return_value = az.from_dict(posterior={'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},
-                                        observed_data={'obs': self.hr})
+        fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},
+                                         'observed_data': {'obs': self.hr}})
         first = load_report(directory=self.root).sessions[0]
         cached = load_report(directory=self.root).sessions[0]
         np.testing.assert_array_equal(first.post_mu, cached.post_mu)

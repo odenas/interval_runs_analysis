@@ -199,10 +199,10 @@ def create_date_selector_dashboard(analytics_list):
         time = analytic.time
         hr = analytic.hr
         assert time.shape[0] == hr.shape[0]
-        hr_stats = MedianHdiSample(np.median(analytic.post_mu, axis=0), az.hdi(analytic.trace, var_names="mu", hdi_prob=0.89).mu.values)
+        hr_stats = MedianHdiSample(np.median(analytic.post_mu, axis=0), az.hdi(analytic.trace, var_names="mu", prob=0.89).mu.values)
         # hr_stats = MedianHdiSample.from_samples(analytic.post_mu, analytic.post_mu.shape[0])
         mu_hdi = hr_stats.hdi
-        acc_stats = MedianHdiSample(np.median(analytic.post_accel, axis=0), az.hdi(analytic.trace, var_names="accel", hdi_prob=0.89).accel.values)
+        acc_stats = MedianHdiSample(np.median(analytic.post_accel, axis=0), az.hdi(analytic.trace, var_names="accel", prob=0.89).accel.values)
         # acc_stats = MedianHdiSample.from_samples(analytic.post_accel, analytic.post_accel.shape[0])
         acc_hdi = acc_stats.hdi
         knots = analytic.model.knots.flatten()

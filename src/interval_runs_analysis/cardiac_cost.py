@@ -9,7 +9,7 @@ COLORS = {'low': ['#153e77', '#2169af', '#1596ba', '#087e81'],
 
 
 def _summary(draws):
-    low, high = az.hdi(draws, hdi_prob=.89)
+    low, high = az.hdi(draws, prob=.89)
     return np.mean(draws), low, high
 
 
@@ -140,7 +140,7 @@ class CardiacCostCharts:
             limit = max(1., np.nanmax(np.abs(values.to_numpy())))
             scale = ({'colorscale': ['#f4f8fd', '#65aacd']} if values is bpm else
                      {'colorscale': ['#5da7d3', '#f8fafc', '#ef9954'], 'zmin': -limit, 'zmax': limit})
-            fig.add_trace(go.Heatmap(x=names, y=self.dates, z=values.to_numpy(), text=means.round(1).fillna('').to_numpy(),
+            fig.add_trace(go.Heatmap(x=names, y=self.dates, z=values.to_numpy(), text=means.round(1).astype(object).fillna('').to_numpy(),
                                      texttemplate='%{text}', textfont={'color': '#132c41'}, visible=i == 0,
                                      customdata=hover, hovertemplate='%{customdata}<extra></extra>', hoverongaps=False,
                                      xgap=2, ygap=2, colorbar={'title': unit, 'thickness': 14}, **scale))

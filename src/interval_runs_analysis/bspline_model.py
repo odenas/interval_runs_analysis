@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pymc as pm
 import seaborn as sns
+import xarray as xr
 from matplotlib.patches import FancyArrowPatch
 from sklearn.preprocessing import SplineTransformer
 
@@ -22,7 +23,7 @@ class MedianHdi:
 
     @classmethod
     def from_samples(cls, samples, hdi_prob=0.89):
-        return cls(np.median(samples, axis=0), tuple(az.hdi(samples, hdi_prob=hdi_prob)))
+        return cls(np.median(samples, axis=0), tuple(az.hdi(samples, prob=hdi_prob)))
 
     @property
     def hdi_width(self):
@@ -42,7 +43,7 @@ class MedianHdiSample:
     @classmethod
     def from_samples(cls, samples, n_samples, hdi_prob=0.89):
         assert samples.shape[0] == n_samples
-        return cls(np.median(samples, axis=0), az.hdi(samples[None, ...], hdi_prob=hdi_prob))
+        return cls(np.median(samples, axis=0), az.hdi(samples, prob=hdi_prob, axis=0))
 
     @property
     def hdi_width(self):
@@ -152,7 +153,7 @@ class BsplineModel:
     load_cache: InitVar[bool] = False
     cache_path: InitVar[Path | None] = None
 
-    trace: az.InferenceData = field(init=False, repr=False)
+    trace: xr.DataTree = field(init=False, repr=False)
 
     legacy_knots: InitVar[tuple[int, ...]] = ()
 
@@ -199,7 +200,7 @@ class TreadmillAnalytic:
     time: np.ndarray = field(init=False, repr=False)
     hr: np.ndarray | None = field(init=False, repr=False)
 
-    trace: az.InferenceData = field(init=False, repr=False)
+    trace: xr.DataTree = field(init=False, repr=False)
     # Storage for processed curves
     post_mu: np.ndarray = field(init=False, repr=False)  # samples x seconds
     post_accel: np.ndarray = field(init=False, repr=False)
