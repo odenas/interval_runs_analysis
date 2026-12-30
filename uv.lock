@@ -334,6 +334,7 @@ dependencies = [
     { name = "plotly" },
     { name = "pymc" },
     { name = "scikit-learn" },
+    { name = "scipy" },
     { name = "xarray" },
 ]
 
@@ -353,6 +354,7 @@ requires-dist = [
     { name = "plotly", specifier = ">=7.3.0" },
     { name = "pymc", specifier = ">=6.5.1" },
     { name = "scikit-learn", specifier = ">=1.10.0" },
+    { name = "scipy", specifier = ">=1.18.1" },
     { name = "xarray", specifier = ">=2026.12.0" },
 ]
 

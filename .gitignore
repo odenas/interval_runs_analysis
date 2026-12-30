@@ -3,3 +3,4 @@ __pycache__
 .ipynb_checkpoints/
 prior.nc
 polar_data/*.nc
+knots_experiment/*/
