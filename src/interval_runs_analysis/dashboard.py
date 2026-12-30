@@ -233,7 +233,7 @@ def create_date_selector_dashboard(analytics_list):
         # Trace C: Rug for knots
         fig.add_trace(go.Scatter(
             x=knots, y=[hr_stats.median.max() - 5] * len(knots),
-            mode='markers', name="Knots", showlegend=bool(knots.size), hoverinfo='skip',
+            mode='markers', name="Knots", hoverinfo='skip',
             marker={
                 'symbol': 'line-ns-open', # This creates the 'rug' tick shape
                 'size': 16,               # Height of the rug tick

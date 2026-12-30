@@ -11,17 +11,20 @@ from .bspline_model import BsplineModel, TreadmillAnalytic, TreadmillReport
 from .workout import WorkoutConfig, l2h2_4x4, l3h1_4x4, repeated_efforts, xtrainer_4x4
 
 
+KNOT_SPACING_SEC = 40
+
+
 @dataclass(frozen=True)
 class SessionOptions:
     """recording_offset_sec is the workout time at the first recorded sample."""
     workout: WorkoutConfig = l3h1_4x4
     recording_offset_sec: int = 0
-    spacing: int = 40
+    spacing: int = KNOT_SPACING_SEC
     knots: tuple[int, ...] = ()
 
 
 def _knots(end, extra=()):
-    return tuple(sorted({*range(0, end, 40), *extra}))
+    return tuple(sorted({*range(0, end, KNOT_SPACING_SEC), *extra}))
 
 
 OVERRIDES = {

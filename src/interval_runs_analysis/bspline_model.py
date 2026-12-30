@@ -11,6 +11,8 @@ from sklearn.preprocessing import SplineTransformer
 
 from .workout import AnalysisConfig, WorkoutConfig, WorkoutPhase, repeated_efforts
 
+RANDOM_SEED = 42
+
 
 @dataclass(frozen=True)
 class MedianHdi:
@@ -55,7 +57,8 @@ def fit_bayesian_spline(hr_data, knot_basis,  sample_size):
 
         # Sampling 1000 draws to build the HDI
         chains = 2
-        trace = pm.sample(int(sample_size / chains), tune=1000, chains=chains, target_accept=0.9, progressbar=False)
+        trace = pm.sample(int(sample_size / chains), tune=1000, chains=chains, target_accept=0.9, progressbar=False,
+                          random_seed=RANDOM_SEED)
 
     return trace
 
@@ -64,7 +67,7 @@ def fit_bayesian_spline(hr_data, knot_basis,  sample_size):
 class BsplineModel:
     knots: np.ndarray
     time_sec: np.ndarray
-    hr: np.ndarray | None
+    hr: np.ndarray
     n_samples: int = 1000
 
     load_cache: InitVar[bool] = False
@@ -76,21 +79,14 @@ class BsplineModel:
         """Coordinates the model fitting and signal generation."""
 
         self.knots = np.sort(np.asarray(self.knots).reshape(-1, 1), axis=0)
-        basis = self._spline_basis()
         if load_cache and cache_path is not None and cache_path.exists():
             self.trace = az.from_netcdf(cache_path)
-            if self.hr is not None and not np.array_equal(self.trace.observed_data.obs.values, self.hr):
+            if not np.array_equal(self.trace.observed_data.obs.values, self.hr):
                 raise ValueError(f'{cache_path}: cached observations differ from input; check trimming or refit')
-            posterior = self.trace.posterior
-            weights = posterior.w.values[0, 0]
-            if 'spline_knots' in posterior.attrs:
-                if not np.array_equal(posterior.attrs['spline_knots'], self.knots.ravel()):
-                    raise ValueError(f'{cache_path}: knot settings changed; restore them or explicitly refit')
-            elif len(weights) != basis.shape[1] or not np.allclose(np.einsum('ij,j->i', basis, weights), posterior.mu.values[0, 0]):
-                warnings.warn(f'{cache_path}: knots could not be verified; hiding markers', stacklevel=2)
-                self.knots = np.empty((0, 1))
+            if not np.array_equal(self.trace.posterior.attrs['spline_knots'], self.knots.ravel()):
+                raise ValueError(f'{cache_path}: knot settings changed; restore them or explicitly refit')
         else:
-            self.trace = fit_bayesian_spline(self.hr, basis, self.n_samples)
+            self.trace = fit_bayesian_spline(self.hr, self._spline_basis(), self.n_samples)
             self.trace.posterior.attrs['spline_knots'] = self.knots.flatten().tolist()
             if cache_path is not None:
                 self.trace.to_netcdf(str(cache_path))
@@ -126,7 +122,7 @@ class TreadmillAnalytic:
 
     def __post_init__(self):
         """Coordinates the model fitting and signal generation."""
-        if self.knots.size and self.knots.max() < self.config.get_cooldown_window()[0]:
+        if self.knots.max() < self.config.get_cooldown_window()[0]:
             warnings.warn(f'{self.session_id}: spline ends at {self.knots.max()}s before cooldown; '
                           'later metrics reflect constant extrapolation', stacklevel=2)
 
@@ -193,7 +189,7 @@ class TreadmillAnalytic:
             return None
         peak_arg_dist = np.argmax(self.post_mu[:, left:right], axis=1) + left
         valley_arg_dist = peak_arg_dist + 60
-        if self.knots.size and self.knots.max() < cds:
+        if self.knots.max() < cds:
             return None
         if valley_arg_dist.max() >= self.post_mu.shape[1]:
             warnings.warn(f'{self.session_id}: insufficient recovery data for HRR60', stacklevel=2)
