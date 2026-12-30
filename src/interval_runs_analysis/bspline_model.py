@@ -139,6 +139,8 @@ class TreadmillAnalytic:
     def acceleration_samples(self):
         """
         maximum rate of change in your heart rate when you shift phase intensity
+
+        Sprints only count the rise during the sprint itself, so earlier sensor errors are not taken for a punch.
         """
         results = []
         windows = [(start, end) for (phase, (start, end)) in self.config.iter_phases()]
@@ -146,7 +148,9 @@ class TreadmillAnalytic:
         for i, phase in enumerate(self.config.phases):
             if phase not in selected:
                 continue
-            if i == 0:
+            if phase.intensity == 'high':
+                prev_center, next_center = windows[i]
+            elif i == 0:
                 prev_center = 0
                 next_center = windows[0][1]
             elif i == len(windows) - 1:

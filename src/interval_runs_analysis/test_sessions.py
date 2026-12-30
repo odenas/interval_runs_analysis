@@ -26,7 +26,7 @@ class SessionTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.stamp = '2027-01-01_12-00-00'
         self.path = self.root / f'polar_{self.stamp}.csv'
-        self.hr = np.arange(1100) % 40 + 110
+        self.hr = np.abs(np.arange(1100) % 40 - 20) + 110
         self.data = pd.DataFrame({'Time': pd.to_timedelta(np.arange(1100), unit='s'), 'HR (bpm)': self.hr})
         self.save()
 
@@ -84,6 +84,29 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(no_cd.sessions[0].hrr60_samples())
         self.assertNotIn('Cd', no_cd.sessions[0].get_cardiac_costs().interval.values)
         fit.assert_called_once()
+
+    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
+    def test_punch_ignores_rises_outside_the_sprint(self, fit):
+        t = np.arange(len(self.hr))
+        accel = np.select([t == 130, t == 200, t == 245], [9., 2., 8.], 0.)
+        fit.return_value = az.from_dict({'posterior': {'mu': np.broadcast_to(self.hr, (2, 500, len(t))),
+                                                       'accel': np.broadcast_to(accel, (2, 500, len(t)))},
+                                         'observed_data': {'obs': self.hr}})
+        phase, peak = load_report(directory=self.root).sessions[0].get_acceleration_peaks()[0]
+        self.assertEqual((phase.name, peak.median), ('S1', 2))
+
+    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
+    def test_sessions_with_jumps_are_left_out(self, fit):
+        self.data.loc[130:, 'HR (bpm)'] += 40
+        self.save()
+        with self.assertWarnsRegex(UserWarning, 'left out.*at 130s'), self.assertRaisesRegex(ValueError, 'jumps'):
+            load_report(directory=self.root)
+        fit.assert_not_called()
+        hr = self.data['HR (bpm)'].to_numpy()
+        values = np.broadcast_to(hr, (2, 500, len(hr)))
+        fit.return_value = az.from_dict({'posterior': {'mu': values, 'accel': values}, 'observed_data': {'obs': hr}})
+        kept = load_report(directory=self.root, overrides={self.stamp: SessionOptions(max_jump_bpm=np.inf)})
+        self.assertEqual(len(kept.sessions), 1)
 
     def test_missing_second(self):
         self.data = self.data.drop(5)
