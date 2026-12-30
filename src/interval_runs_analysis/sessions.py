@@ -19,24 +19,25 @@ MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
 class SessionOptions:
     """recording_offset_sec is the workout time at the first recorded sample.
 
-    Sessions whose readings jump by more than max_jump_bpm in one second are left out.
+    bad_phases names phases with unusable readings, such as S1; their measures are left out.
     """
     workout: WorkoutConfig = l3h1_4x4
     recording_offset_sec: int = 0
     spacing: int = KNOT_SPACING_SEC
     knots: tuple[int, ...] = ()
-    max_jump_bpm: float = MAX_JUMP_BPM
+    bad_phases: tuple[str, ...] = ()
 
 
 OVERRIDES = {
     '2025-12-24_18-32-17': SessionOptions(recording_offset_sec=110),
+    '2025-12-30_11-32-46': SessionOptions(bad_phases=('S1',)),  # still falling from a false 158 BPM
     '2026-01-05_16-54-37': None,
     '2026-01-15_16-59-15': SessionOptions(xtrainer_4x4),
     '2026-02-13_17-05-31': SessionOptions(l2h2_4x4),
     '2026-03-16_16-56-12': SessionOptions(l2h2_4x4),
     '2026-03-18_18-34-06': SessionOptions(l2h2_4x4),
     '2026-03-30_16-56-54': SessionOptions(l2h2_4x4),
-    '2026-09-11_16-36-35': SessionOptions(l2h2_4x4),
+    '2026-09-11_16-36-35': None,  # l2h2_4x4 with jumps at 145s and 195s and unknown recording offset
 }
 
 
@@ -88,19 +89,14 @@ def load_report(workout=l3h1_4x4, directory='polar_data', overrides=None, load_c
     for stamp, (path, opt) in selected.items():
         time, hr, knots = read_session(path, opt)
         jumps = np.abs(np.diff(hr))
-        if jumps.max() > opt.max_jump_bpm:
-            warnings.warn(f'{stamp}: left out; heart rate jumps {jumps.max():.0f} BPM in one second '
-                          f'at {time[jumps.argmax() + 1]:.0f}s', stacklevel=2)
-            continue
-        if stamp == '2026-09-11_16-36-35' and not opt.recording_offset_sec:
-            warnings.warn(f'{stamp}: verify recording offset; last peak appears early', stacklevel=2)
+        if jumps.max() > MAX_JUMP_BPM and not opt.bad_phases:
+            warnings.warn(f'{stamp}: heart rate jumps {jumps.max():.0f} BPM in one second at '
+                          f'{time[jumps.argmax() + 1]:.0f}s; list any affected phases in bad_phases', stacklevel=2)
         cache_path = path.with_suffix('.nc') if load_cache else None
         model = BsplineModel(knots - time[0], time - time[0], hr, load_cache=load_cache,
                              cache_path=cache_path)
         label = stamp[:10]
         if dates.count(label) > 1:
             label += ' ' + stamp[11:].replace('-', ':')
-        sessions.append(TreadmillAnalytic(model, workout, label, time[0], analysis))
-    if not sessions:
-        raise ValueError(f'Every {workout.name} session in {directory} has heart rate jumps')
+        sessions.append(TreadmillAnalytic(model, workout, label, time[0], analysis, opt.bad_phases))
     return TreadmillReport(workout, sessions)

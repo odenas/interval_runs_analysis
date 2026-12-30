@@ -83,10 +83,13 @@ def fitness_metrics(report):
     """Median and 89% HDI of the headline metrics, one row per session and metric."""
     rows = []
     for session in report.sessions:
-        punches = [values for phase, values in session.acceleration_samples() if phase.intensity == 'high']
+        peaks = {phase.name: values for phase, values in session.acceleration_samples()}
+        sprints = [phase.name for phase in session.selected_phases if phase.intensity == 'high']
+        first, last = peaks.get(sprints[0]), peaks.get(sprints[-1])
         costs = session.get_cardiac_costs()
         durations = {phase.name: phase.duration_sec for phase in session.config.phases}
-        draws = {'First punch': punches[0], 'Last punch': punches[-1], 'Last − first punch': punches[-1] - punches[0],
+        draws = {'First punch': first, 'Last punch': last,
+                 'Last − first punch': None if first is None or last is None else last - first,
                  'HRR60': session.hrr60_samples()}
         for name, intensity in [('Sprint BPM', 'high'), ('Recovery BPM', 'low')]:
             phases = costs[costs.intensity == intensity]

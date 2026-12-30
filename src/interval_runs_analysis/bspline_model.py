@@ -103,6 +103,7 @@ class TreadmillAnalytic:
     session_id: str
     start_sec: float  # workout time of the first usable sample
     analysis: AnalysisConfig = repeated_efforts
+    bad_phases: tuple[str, ...] = ()
 
     @property
     def selected_phases(self):
@@ -122,6 +123,8 @@ class TreadmillAnalytic:
 
     def __post_init__(self):
         """Coordinates the model fitting and signal generation."""
+        if unknown := set(self.bad_phases) - {p.name for p in self.config.phases}:
+            raise ValueError(f'{self.session_id}: unknown bad_phases {sorted(unknown)}')
         if self.knots.max() < self.config.get_cooldown_window()[0]:
             warnings.warn(f'{self.session_id}: spline ends at {self.knots.max()}s before cooldown; '
                           'later metrics reflect constant extrapolation', stacklevel=2)
@@ -136,6 +139,13 @@ class TreadmillAnalytic:
     def get_acceleration_peaks(self) -> list[tuple[WorkoutPhase, MedianHdi]]:
         return [(phase, MedianHdi.from_samples(values)) for phase, values in self.acceleration_samples()]
 
+    def get_first_last_punch(self) -> tuple[MedianHdi, MedianHdi]:
+        """The first and last selected sprints, which are NaN when unusable."""
+        peaks = {phase.name: peak for phase, peak in self.get_acceleration_peaks()}
+        sprints = [phase.name for phase in self.selected_phases if phase.intensity == 'high']
+        missing = MedianHdi(np.nan, np.full(2, np.nan))
+        return peaks.get(sprints[0], missing), peaks.get(sprints[-1], missing)
+
     def acceleration_samples(self):
         """
         maximum rate of change in your heart rate when you shift phase intensity
@@ -146,7 +156,7 @@ class TreadmillAnalytic:
         windows = [(start, end) for (phase, (start, end)) in self.config.iter_phases()]
         selected = self.selected_phases
         for i, phase in enumerate(self.config.phases):
-            if phase not in selected:
+            if phase not in selected or phase.name in self.bad_phases:
                 continue
             if phase.intensity == 'high':
                 prev_center, next_center = windows[i]
@@ -186,7 +196,7 @@ class TreadmillAnalytic:
         cd_center = (cds + cde) // 2
         assert se == cds
 
-        if not self.analysis.include_cooldown:
+        if not self.analysis.include_cooldown or {p.name for p in self.config.phases[-2:]} & set(self.bad_phases):
             return None
         left, right = np.searchsorted(self.time, [s_center, cd_center])
         if left == right:
@@ -208,7 +218,7 @@ class TreadmillAnalytic:
         # Get the window for each phase
         selected = self.selected_phases
         for phase, (phase_start, phase_end) in self.config.iter_phases():
-            if phase not in selected:
+            if phase not in selected or phase.name in self.bad_phases:
                 continue
             if self.time[0] > phase_start or self.time[-1] < phase_end:
                 warnings.warn(f'{self.session_id}: omitting incomplete {phase.name} cardiac cost', stacklevel=2)

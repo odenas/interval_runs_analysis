@@ -6,8 +6,8 @@ from plotly.subplots import make_subplots
 
 
 def _progression_range(stats):
-    low = min(s.hdi_lower for s in stats)
-    high = max(s.hdi_upper for s in stats)
+    low = np.nanmin([s.hdi_lower for s in stats])
+    high = np.nanmax([s.hdi_upper for s in stats])
     pad = max((high - low) * .15, .01)
     return [low - pad, high + pad]
 
@@ -26,7 +26,7 @@ def _progression_hover(index, count, date, first, last, recovery):
             continue
         fmt = '.1f' if name == 'HRR60' else '.3f'
         lines.append(f'{name}: {stat.median:{fmt}} [{stat.hdi_lower:{fmt}}, {stat.hdi_upper:{fmt}}] {unit}')
-    if not np.isclose(first.median, 0):
+    if np.isfinite([first.median, last.median]).all() and not np.isclose(first.median, 0):
         lines.append(f'Last / first: {last.median / first.median:.2f}')
     return '<br>'.join(lines)
 
@@ -39,9 +39,9 @@ def session_progression_chart(report):
     dates = [s.session_id for s in sessions]
     first, last, recovery = [], [], []
     for session in sessions:
-        peaks = [stat for phase, stat in session.get_acceleration_peaks() if phase.intensity == 'high']
-        first.append(peaks[0])
-        last.append(peaks[-1])
+        first_punch, last_punch = session.get_first_last_punch()
+        first.append(first_punch)
+        last.append(last_punch)
         recovery.append(session.get_hrr60()[1])
     hover = [_progression_hover(i, n, date, first[i], last[i], recovery[i]) for i, date in enumerate(dates)]
     fig = make_subplots(rows=1, cols=2, horizontal_spacing=.14,
@@ -68,7 +68,7 @@ def session_progression_chart(report):
         suffix = '' if col == 1 else '2'
         for name, pairs in paths.items():
             for start, end in pairs:
-                if np.isfinite(y[start]) and np.isfinite(y[end]):
+                if np.isfinite([x[start], x[end], y[start], y[end]]).all():
                     arrows[name].append({'x': x[end], 'y': y[end], 'ax': x[start], 'ay': y[start], 'text': '',
                                              'xref': 'x'+suffix, 'yref': 'y'+suffix, 'axref': 'x'+suffix, 'ayref': 'y'+suffix,
                                              'arrowhead': 2, 'arrowsize': 1.2, 'arrowwidth': 1.4, 'arrowcolor': '#64748b',

@@ -96,17 +96,30 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((phase.name, peak.median), ('S1', 2))
 
     @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
-    def test_sessions_with_jumps_are_left_out(self, fit):
+    def test_jumps_warn_and_bad_phases_leave_gaps(self, fit):
         self.data.loc[130:, 'HR (bpm)'] += 40
         self.save()
-        with self.assertWarnsRegex(UserWarning, 'left out.*at 130s'), self.assertRaisesRegex(ValueError, 'jumps'):
-            load_report(directory=self.root)
-        fit.assert_not_called()
         hr = self.data['HR (bpm)'].to_numpy()
         values = np.broadcast_to(hr, (2, 500, len(hr)))
         fit.return_value = az.from_dict({'posterior': {'mu': values, 'accel': values}, 'observed_data': {'obs': hr}})
-        kept = load_report(directory=self.root, overrides={self.stamp: SessionOptions(max_jump_bpm=np.inf)})
-        self.assertEqual(len(kept.sessions), 1)
+        with self.assertWarnsRegex(UserWarning, 'jumps.*at 130s'):
+            self.assertEqual(len(load_report(directory=self.root, load_cache=False).sessions), 1)
+
+        def marked(*phases):
+            return load_report(directory=self.root, load_cache=False,
+                               overrides={self.stamp: SessionOptions(bad_phases=phases)})
+
+        report = marked('S1').with_analysis(full_workout)
+        session = report.sessions[0]
+        self.assertNotIn('S1', [phase.name for phase, _ in session.get_acceleration_peaks()])
+        first, last = session.get_first_last_punch()
+        self.assertTrue(np.isnan(first.median))
+        self.assertTrue(np.isfinite(last.median))
+        self.assertTrue(np.isnan(CardiacCostCharts(report).stats['S1'][0, 0]))
+        self.assertIsNotNone(session.hrr60_samples())
+        self.assertIsNone(marked('S4').sessions[0].hrr60_samples())
+        with self.assertRaisesRegex(ValueError, 'unknown bad_phases'):
+            marked('S9')
 
     def test_missing_second(self):
         self.data = self.data.drop(5)
