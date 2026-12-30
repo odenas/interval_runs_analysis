@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.cardiac_cost import CardiacCostCharts
-from interval_runs_analysis.sessions import SessionOptions, discover_sessions, load_report, read_session
+from interval_runs_analysis.sessions import SESSION_OPTIONS, SessionOptions, discover_sessions, load_report, read_session
 from interval_runs_analysis.workout import (
     AnalysisConfig,
     full_workout,
@@ -33,15 +33,19 @@ class SessionTests(unittest.TestCase):
     def save(self):
         self.path.write_text('Name\nTest\n' + self.data.to_csv(index=False))
 
+    def set_options(self, options):
+        patcher = patch.dict(SESSION_OPTIONS, {self.stamp: options})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_discovery_and_alignment(self):
         path, options = discover_sessions(self.root)[self.stamp]
         self.assertEqual(options.workout, l3h1_4x4)
-        self.assertEqual(discover_sessions(self.root, {self.stamp: None}), {})
-        time, hr, knots = read_session(path, SessionOptions(recording_offset_sec=-5))
+        time, hr = read_session(path, SessionOptions(recording_offset_sec=-5))
         np.testing.assert_array_equal(hr, self.hr)
         np.testing.assert_array_equal(time, np.arange(1100) - 5)
-        self.assertEqual(knots[0, 0], -5)
-        self.assertEqual(knots[-1, 0], time[-1])
+        self.set_options(None)
+        self.assertEqual(discover_sessions(self.root), {})
 
     def test_physical_windows_and_selection(self):
         for workout, duration in [(l3h1_4x4, 1080), (l2h2_4x4, 1080), (xtrainer_4x4, 1560)]:
@@ -61,7 +65,8 @@ class SessionTests(unittest.TestCase):
         accel = np.broadcast_to(np.where(t == 30, 5., -1.), mu.shape)
         fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
                                          'observed_data': {'obs': self.hr}})
-        report = load_report(directory=self.root, overrides={self.stamp: SessionOptions(recording_offset_sec=-10)})
+        self.set_options(SessionOptions(recording_offset_sec=-10))
+        report = load_report(directory=self.root)
         full = report.with_analysis(full_workout)
         self.assertIs(report.sessions[0].model, full.sessions[0].model)
         for view in (full, report):
@@ -69,6 +74,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(view.sessions[0].model.knots[0, 0], 0)
             np.testing.assert_array_equal(view.sessions[0].time, t)
             self.assertEqual(view.sessions[0].knots[0, 0], -10)
+            self.assertEqual(view.sessions[0].knots[-1, 0], t[-1])
         self.assertEqual(full.sessions[0].get_acceleration_peaks()[0][1].median, 5)
         self.assertEqual(report.sessions[0].get_acceleration_peaks()[0][1].median, -1)
         for view in (full, report):
@@ -106,8 +112,8 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(len(load_report(directory=self.root, load_cache=False).sessions), 1)
 
         def marked(*phases):
-            return load_report(directory=self.root, load_cache=False,
-                               overrides={self.stamp: SessionOptions(bad_phases=phases)})
+            self.set_options(SessionOptions(bad_phases=phases))
+            return load_report(directory=self.root, load_cache=False)
 
         report = marked('S1').with_analysis(full_workout)
         session = report.sessions[0]
@@ -136,7 +142,7 @@ class SessionTests(unittest.TestCase):
         cached = load_report(directory=self.root).sessions[0]
         np.testing.assert_array_equal(first.post_mu, cached.post_mu)
         with self.assertRaisesRegex(ValueError, 'knot settings'):
-            load_report(directory=self.root, overrides={self.stamp: SessionOptions(spacing=30)})
+            load_report(directory=self.root, knot_spacing=30)
         self.data.loc[0, 'HR (bpm)'] += 1
         self.save()
         with self.assertRaisesRegex(ValueError, 'observations differ'):

@@ -23,12 +23,11 @@ class SessionOptions:
     """
     workout: WorkoutConfig = l3h1_4x4
     recording_offset_sec: int = 0
-    spacing: int = KNOT_SPACING_SEC
-    knots: tuple[int, ...] = ()
     bad_phases: tuple[str, ...] = ()
 
 
-OVERRIDES = {
+# Facts about a recording that its CSV does not contain. None excludes it; unlisted sessions use the defaults.
+SESSION_OPTIONS = {
     '2025-12-24_18-32-17': SessionOptions(recording_offset_sec=110),
     '2025-12-30_11-32-46': SessionOptions(bad_phases=('S1',)),  # still falling from a false 158 BPM
     '2026-01-05_16-54-37': None,
@@ -41,8 +40,7 @@ OVERRIDES = {
 }
 
 
-def discover_sessions(directory='polar_data', overrides=None):
-    options = OVERRIDES | (overrides or {})
+def discover_sessions(directory='polar_data'):
     sessions = {}
     for path in Path(directory).glob('*.[cC][sS][vV]'):
         match = re.search(r'(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$', path.stem)
@@ -50,7 +48,7 @@ def discover_sessions(directory='polar_data', overrides=None):
             continue
         stamp = match.group(1)
         datetime.strptime(stamp, '%Y-%m-%d_%H-%M-%S')
-        opt = options.get(stamp, SessionOptions())
+        opt = SESSION_OPTIONS.get(stamp, SessionOptions())
         if opt is None:
             continue
         if stamp in sessions:
@@ -72,29 +70,27 @@ def read_session(path, opt):
     hr = hr[valid]
     if time[-1] < opt.workout.get_cooldown_window()[0] or time[0] > opt.workout.get_windows('high')[0][1]:
         raise ValueError(f'{path}: check workout and recording offset')
-    if opt.spacing <= 0:
-        raise ValueError('Knot spacing must be positive')
-    knots = opt.knots or sorted(set(range(0, len(time), opt.spacing)) | {len(time) - 1})
-    return time, hr, np.asarray(knots).reshape(-1, 1) + time[0]
+    return time, hr
 
 
-def load_report(workout=l3h1_4x4, directory='polar_data', overrides=None, load_cache=True, analysis=repeated_efforts):
+def load_report(workout=l3h1_4x4, directory='polar_data', load_cache=True, analysis=repeated_efforts,
+                knot_spacing=KNOT_SPACING_SEC):
     analysis.selected_phases(workout)
-    selected = {stamp: (path, opt) for stamp, (path, opt) in discover_sessions(directory, overrides).items()
+    selected = {stamp: (path, opt) for stamp, (path, opt) in discover_sessions(directory).items()
                 if opt.workout == workout}
     if not selected:
         raise ValueError(f'No sessions for {workout.name} in {directory}')
     dates = [stamp[:10] for stamp in selected]
     sessions = []
     for stamp, (path, opt) in selected.items():
-        time, hr, knots = read_session(path, opt)
+        time, hr = read_session(path, opt)
         jumps = np.abs(np.diff(hr))
         if jumps.max() > MAX_JUMP_BPM and not opt.bad_phases:
             warnings.warn(f'{stamp}: heart rate jumps {jumps.max():.0f} BPM in one second at '
                           f'{time[jumps.argmax() + 1]:.0f}s; list any affected phases in bad_phases', stacklevel=2)
         cache_path = path.with_suffix('.nc') if load_cache else None
-        model = BsplineModel(knots - time[0], time - time[0], hr, load_cache=load_cache,
-                             cache_path=cache_path)
+        knots = sorted({*range(0, len(time), knot_spacing), len(time) - 1})
+        model = BsplineModel(knots, time - time[0], hr, load_cache=load_cache, cache_path=cache_path)
         label = stamp[:10]
         if dates.count(label) > 1:
             label += ' ' + stamp[11:].replace('-', ':')

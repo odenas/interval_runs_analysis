@@ -1,7 +1,6 @@
 import logging
 import os
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 
 import arviz as az
@@ -22,16 +21,15 @@ CURRENT = 'current'
 def load_variants(spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data', cache='knots_experiment'):
     """Reports for the current knots and for each constant spacing, which are cached apart from directory."""
     reports = {CURRENT: load_report(workout, directory)}
-    sessions = {stamp: (path, opt) for stamp, (path, opt) in discover_sessions(directory).items() if opt.workout == workout}
+    paths = [path for path, opt in discover_sessions(directory).values() if opt.workout == workout]
     for spacing in spacings:
         folder = Path(cache) / f'{spacing}s'
         folder.mkdir(parents=True, exist_ok=True)
-        for path, _ in sessions.values():
+        for path in paths:
             link = folder / path.name
             if not link.exists():
                 link.symlink_to(os.path.relpath(path, folder))
-        overrides = {stamp: replace(opt, knots=(), spacing=spacing) for stamp, (_, opt) in sessions.items()}
-        reports[f'{spacing}s'] = load_report(workout, folder, overrides)
+        reports[f'{spacing}s'] = load_report(workout, folder, knot_spacing=spacing)
     return reports
 
 
