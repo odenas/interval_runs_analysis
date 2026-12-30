@@ -41,30 +41,13 @@ class WorkoutConfig:
             current_time += phase.duration_sec
         raise ValueError("No cooldown phase defined in config.")
 
-
-
-
-
-
-@dataclass(frozen=True)
-class AnalysisConfig:
-    exclude_initial_reps: int = 0
-    include_cooldown: bool = True
-    exclude_onset: bool = True
-
-    def selected_phases(self, workout: WorkoutConfig):
-        starts = [i for i, p in enumerate(workout.phases) if p.intensity == 'low']
-        if not 0 <= self.exclude_initial_reps < len(starts):
-            raise ValueError('Select at least one repetition and exclude a nonnegative number')
-        start = starts[self.exclude_initial_reps]
-        if self.exclude_onset and self.exclude_initial_reps == 0:
-            start += 1
-        return [phase for phase in workout.phases[start:]
-                if self.include_cooldown or phase.intensity != 'cooldown']
-
-
-full_workout = AnalysisConfig(exclude_onset=False)
-repeated_efforts = AnalysisConfig()
+    def phases_except(self, names) -> list[WorkoutPhase]:
+        if unknown := set(names) - {phase.name for phase in self.phases}:
+            raise ValueError(f'{self.name} has no phases named {sorted(unknown)}')
+        phases = [phase for phase in self.phases if phase.name not in names]
+        if not any(phase.intensity == 'high' for phase in phases):
+            raise ValueError('Keep at least one sprint')
+        return phases
 
 
 def _interval_workout(name, low, high):

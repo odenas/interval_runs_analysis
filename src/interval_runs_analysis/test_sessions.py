@@ -8,13 +8,10 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.cardiac_cost import CardiacCostCharts
-from interval_runs_analysis.sessions import SESSION_OPTIONS, TreadmillReport, discover_sessions, read_session
+from interval_runs_analysis.sessions import ONSET, SESSION_OPTIONS, TreadmillReport, discover_sessions, read_session
 from interval_runs_analysis.workout import (
-    AnalysisConfig,
-    full_workout,
     l2h2_4x4,
     l3h1_4x4,
-    repeated_efforts,
     xtrainer_4x4,
 )
 
@@ -51,12 +48,14 @@ class SessionTests(unittest.TestCase):
         for workout, duration in [(l3h1_4x4, 1080), (l2h2_4x4, 1080), (xtrainer_4x4, 1560)]:
             self.assertEqual(workout.total_duration, duration)
             self.assertEqual(workout.get_cooldown_window()[0], duration - 120)
-            self.assertEqual([p.name for p in repeated_efforts.selected_phases(workout)],
+            self.assertEqual([p.name for p in workout.phases_except(ONSET)],
                              ['S1', 'R2', 'S2', 'R3', 'S3', 'R4', 'S4', 'Cd'])
-            self.assertEqual(AnalysisConfig(exclude_initial_reps=1).selected_phases(workout), workout.phases[2:])
-            self.assertEqual(full_workout.selected_phases(workout), workout.phases)
-            with self.assertRaises(ValueError):
-                AnalysisConfig(4).selected_phases(workout)
+            self.assertEqual(workout.phases_except(('R1', 'S1')), workout.phases[2:])
+            self.assertEqual(workout.phases_except(()), workout.phases)
+            with self.assertRaisesRegex(ValueError, 'sprint'):
+                workout.phases_except(('S1', 'S2', 'S3', 'S4'))
+            with self.assertRaisesRegex(ValueError, 'no phases named'):
+                workout.phases_except(('S5',))
 
     @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
     def test_analysis_reuses_fit_and_physical_clock(self, fit):
@@ -67,7 +66,7 @@ class SessionTests(unittest.TestCase):
                                          'observed_data': {'obs': self.hr}})
         self.set_options({'recording_offset_sec': -10})
         report = TreadmillReport.load(directory=self.root)
-        full = report.with_analysis(full_workout)
+        full = report.skipping()
         self.assertIs(report.sessions[0].model, full.sessions[0].model)
         for view in (full, report):
             self.assertEqual(view.sessions[0].model.time_sec[0], 0)
@@ -86,7 +85,7 @@ class SessionTests(unittest.TestCase):
         self.assertIn('S4 − S1', differences)
         self.assertEqual(charts.heatmap().data[0].x[0], 'S1')
         self.assertAlmostEqual(charts.stats['S4'][0, 0], 155)
-        no_cd = report.with_analysis(AnalysisConfig(include_cooldown=False))
+        no_cd = report.skipping('R1', 'Cd')
         self.assertIsNone(no_cd.sessions[0].hrr60_samples())
         self.assertNotIn('Cd', no_cd.sessions[0].get_cardiac_costs().interval.values)
         fit.assert_called_once()
@@ -115,7 +114,7 @@ class SessionTests(unittest.TestCase):
             self.set_options({'bad_phases': phases})
             return TreadmillReport.load(directory=self.root, load_cache=False)
 
-        report = marked('S1').with_analysis(full_workout)
+        report = marked('S1').skipping()
         session = report.sessions[0]
         self.assertNotIn('S1', [phase.name for phase, _ in session.get_acceleration_peaks()])
         first, last = session.get_first_last_punch()

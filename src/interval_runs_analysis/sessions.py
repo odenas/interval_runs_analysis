@@ -10,17 +10,16 @@ import pandas as pd
 
 from .bspline_model import BsplineModel, MedianHdi
 from .workout import (
-    AnalysisConfig,
     WorkoutConfig,
     WorkoutPhase,
     l2h2_4x4,
     l3h1_4x4,
-    repeated_efforts,
     xtrainer_4x4,
 )
 
 
 KNOT_SPACING_SEC = 40
+ONSET = ('R1',)  # heart rate is still climbing from rest, so R1 is not a recovery
 MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
 
 
@@ -74,17 +73,20 @@ def read_session(path, workout=l3h1_4x4, recording_offset_sec=0):
 
 @dataclass
 class TreadmillAnalytic:
-    """One recorded realization of a workout. The measures of bad_phases, whose readings are unusable, are left out."""
+    """One recorded realization of a workout.
+
+    Measures leave out bad_phases, whose readings are unusable, and skip_phases, which are not being compared.
+    """
     session_id: str
     model: BsplineModel
     workout: WorkoutConfig
     start_sec: float = 0  # workout time of the first usable sample
     bad_phases: tuple[str, ...] = ()
-    analysis: AnalysisConfig = repeated_efforts
+    skip_phases: tuple[str, ...] = ONSET
 
     @classmethod
     def load(cls, path, session_id, workout=l3h1_4x4, recording_offset_sec=0, bad_phases=(), load_cache=True,
-             analysis=repeated_efforts, knot_spacing=KNOT_SPACING_SEC):
+             skip_phases=ONSET, knot_spacing=KNOT_SPACING_SEC):
         time, hr = read_session(path, workout, recording_offset_sec)
         jumps = np.abs(np.diff(hr))
         if jumps.max() > MAX_JUMP_BPM and not bad_phases:
@@ -93,11 +95,11 @@ class TreadmillAnalytic:
         knots = sorted({*range(0, len(time), knot_spacing), len(time) - 1})
         model = BsplineModel(knots, time - time[0], hr, load_cache=load_cache,
                              cache_path=path.with_suffix('.nc') if load_cache else None)
-        return cls(session_id, model, workout, time[0], bad_phases, analysis)
+        return cls(session_id, model, workout, time[0], bad_phases, skip_phases)
 
     @property
     def selected_phases(self):
-        return self.analysis.selected_phases(self.workout)
+        return self.workout.phases_except(self.skip_phases)
 
     @property
     def time(self):
@@ -186,7 +188,8 @@ class TreadmillAnalytic:
         cd_center = (cds + cde) // 2
         assert se == cds
 
-        if not self.analysis.include_cooldown or {p.name for p in self.workout.phases[-2:]} & set(self.bad_phases):
+        sprint, cooldown = (phase.name for phase in self.workout.phases[-2:])
+        if cooldown in self.skip_phases or {sprint, cooldown} & set(self.bad_phases):
             return None
         left, right = np.searchsorted(self.time, [s_center, cd_center])
         if left == right:
@@ -229,10 +232,10 @@ class TreadmillReport:
     sessions: list[TreadmillAnalytic]
 
     @classmethod
-    def load(cls, workout=l3h1_4x4, directory='polar_data', load_cache=True, analysis=repeated_efforts,
+    def load(cls, workout=l3h1_4x4, directory='polar_data', load_cache=True, skip_phases=ONSET,
              knot_spacing=KNOT_SPACING_SEC):
         """Load every session of a workout, fitting those without a cached fit."""
-        analysis.selected_phases(workout)
+        workout.phases_except(skip_phases)
         selected = {stamp: (path, options) for stamp, (path, options) in discover_sessions(directory).items()
                     if options.get('workout', l3h1_4x4) == workout}
         if not selected:
@@ -243,7 +246,7 @@ class TreadmillReport:
             label = stamp[:10]
             if dates.count(label) > 1:
                 label += ' ' + stamp[11:].replace('-', ':')
-            sessions.append(TreadmillAnalytic.load(path, label, **options, load_cache=load_cache, analysis=analysis,
+            sessions.append(TreadmillAnalytic.load(path, label, **options, load_cache=load_cache, skip_phases=skip_phases,
                                                    knot_spacing=knot_spacing))
         return cls(workout, sessions)
 
@@ -251,9 +254,10 @@ class TreadmillReport:
     def selected_phases(self):
         return self.sessions[0].selected_phases
 
-    def with_analysis(self, analysis: AnalysisConfig):
-        analysis.selected_phases(self.workout)
-        return TreadmillReport(self.workout, [replace(s, analysis=analysis) for s in self.sessions])
+    def skipping(self, *phases: str):
+        """The same fits, comparing every phase except these. Without arguments, compare the full workout."""
+        self.workout.phases_except(phases)
+        return TreadmillReport(self.workout, [replace(s, skip_phases=phases) for s in self.sessions])
 
     def recovery_samples(self):
         rows = []
