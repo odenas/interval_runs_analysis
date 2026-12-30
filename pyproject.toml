@@ -9,7 +9,8 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "arviz>=1.4.0",
-    "matplotlib>=3.11.2",
+    "h5netcdf>=1.9.0",
+    "h5py>=3.16.0",
     "numpy>=2.6.0",
     "pandas>=3.1.2",
     "plotly>=7.3.0",
@@ -18,9 +19,12 @@ dependencies = [
     "xarray>=2026.12.0",
 ]
 
-[project.scripts]
-interval-runs-analysis = "interval_runs_analysis:main"
-
 [build-system]
 requires = ["uv_build>=0.12.6,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "nbformat>=5.11.1",
+]

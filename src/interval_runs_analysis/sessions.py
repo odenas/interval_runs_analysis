@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bspline_model import BsplineModel, TreadmillAnalytic, TreadmillReport
-from workout import WorkoutConfig, l2h2_4x4, l3h1_4x4, repeated_efforts, xtrainer_4x4
+from .bspline_model import BsplineModel, TreadmillAnalytic, TreadmillReport
+from .workout import WorkoutConfig, l2h2_4x4, l3h1_4x4, repeated_efforts, xtrainer_4x4
 
 
 @dataclass(frozen=True)
@@ -110,10 +110,8 @@ def load_report(workout=l3h1_4x4, directory='polar_data', overrides=None, load_c
         candidates = legacy_knots(stamp) or tuple(range(0, len(time), opt.spacing))
         model = BsplineModel(knots - time[0], time - time[0], hr, load_cache=load_cache,
                              cache_path=cache_path, legacy_knots=candidates)
-        model.time_sec = time
-        model.knots = model.knots + time[0]
         label = stamp[:10]
         if dates.count(label) > 1:
             label += ' ' + stamp[11:].replace('-', ':')
-        sessions.append(TreadmillAnalytic(model, workout, label, analysis))
+        sessions.append(TreadmillAnalytic(model, workout, label, time[0], analysis))
     return TreadmillReport(workout, sessions)

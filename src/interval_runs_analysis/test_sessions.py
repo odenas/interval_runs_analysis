@@ -7,9 +7,9 @@ import arviz as az
 import numpy as np
 import pandas as pd
 
-from cardiac_cost import CardiacCostCharts
-from sessions import SessionOptions, discover_sessions, load_report, read_session
-from workout import (
+from interval_runs_analysis.cardiac_cost import CardiacCostCharts
+from interval_runs_analysis.sessions import SessionOptions, discover_sessions, load_report, read_session
+from interval_runs_analysis.workout import (
     AnalysisConfig,
     full_workout,
     l2h2_4x4,
@@ -54,7 +54,7 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 AnalysisConfig(4).selected_phases(workout)
 
-    @patch('bspline_model.fit_bayesian_spline')
+    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
     def test_analysis_reuses_fit_and_physical_clock(self, fit):
         t = np.arange(len(self.hr)) - 10
         mu = np.broadcast_to(170 - np.abs(t - 960) / 2, (2, 500, len(t)))
@@ -64,6 +64,11 @@ class SessionTests(unittest.TestCase):
         report = load_report(directory=self.root, overrides={self.stamp: SessionOptions(recording_offset_sec=-10)})
         full = report.with_analysis(full_workout)
         self.assertIs(report.sessions[0].model, full.sessions[0].model)
+        for view in (full, report):
+            self.assertEqual(view.sessions[0].model.time_sec[0], 0)
+            self.assertEqual(view.sessions[0].model.knots[0, 0], 0)
+            np.testing.assert_array_equal(view.sessions[0].time, t)
+            self.assertEqual(view.sessions[0].knots[0, 0], -10)
         self.assertEqual(full.sessions[0].get_acceleration_peaks()[0][1].median, 5)
         self.assertEqual(report.sessions[0].get_acceleration_peaks()[0][1].median, -1)
         for view in (full, report):
@@ -86,7 +91,7 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'without gaps'):
             read_session(self.path, SessionOptions())
 
-    @patch('bspline_model.fit_bayesian_spline')
+    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
     def test_new_cache_and_stale_inputs(self, fit):
         mu = np.broadcast_to(self.hr, (2, 500, len(self.hr)))
         fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},

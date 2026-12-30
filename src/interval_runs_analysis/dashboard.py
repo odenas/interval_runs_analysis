@@ -1,10 +1,8 @@
 
-import arviz as az
 import numpy as np
 import plotly.graph_objects as go
+from .bspline_model import MedianHdi
 from plotly.subplots import make_subplots
-
-from bspline_model import MedianHdiSample
 
 
 def _progression_range(stats):
@@ -197,15 +195,13 @@ def create_date_selector_dashboard(analytics_list):
     for i, analytic in enumerate(analytics_list):
         # 1. Extract Data
         time = analytic.time
-        hr = analytic.hr
+        hr = analytic.model.hr
         assert time.shape[0] == hr.shape[0]
-        hr_stats = MedianHdiSample(np.median(analytic.post_mu, axis=0), az.hdi(analytic.trace, var_names="mu", prob=0.89).mu.values)
-        # hr_stats = MedianHdiSample.from_samples(analytic.post_mu, analytic.post_mu.shape[0])
+        hr_stats = MedianHdi.from_samples(analytic.post_mu)
         mu_hdi = hr_stats.hdi
-        acc_stats = MedianHdiSample(np.median(analytic.post_accel, axis=0), az.hdi(analytic.trace, var_names="accel", prob=0.89).accel.values)
-        # acc_stats = MedianHdiSample.from_samples(analytic.post_accel, analytic.post_accel.shape[0])
+        acc_stats = MedianHdi.from_samples(analytic.post_accel)
         acc_hdi = acc_stats.hdi
-        knots = analytic.model.knots.flatten()
+        knots = analytic.knots.flatten()
 
         # 2. Add Traces (Set visible=True only for the first date)
         is_visible = (i == 0)

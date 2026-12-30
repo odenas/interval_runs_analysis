@@ -31,12 +31,12 @@ class WorkoutConfig:
                 windows.append((start, end))
         return windows
 
-    def get_cooldown_window(self, cooldown_name: str) -> tuple[int, int]:
+    def get_cooldown_window(self) -> tuple[int, int]:
         """Calculates the recovery window (start of cooldown to 60s in)."""
         current_time = 0
         for phase in self.phases:
             # We look for the start of the final 'cooldown' phase
-            if phase.intensity == cooldown_name:
+            if phase.intensity == 'cooldown':
                 return (current_time, current_time + 60)
             current_time += phase.duration_sec
         raise ValueError("No cooldown phase defined in config.")
@@ -63,3 +63,20 @@ class AnalysisConfig:
                 if self.include_cooldown or phase.intensity != 'cooldown']
 
 
+full_workout = AnalysisConfig(exclude_onset=False)
+repeated_efforts = AnalysisConfig()
+
+
+def _interval_workout(name, low, high):
+    phases = []
+    for i in range(1, 5):
+        phases.extend([WorkoutPhase(f'R{i}', low, 'low'), WorkoutPhase(f'S{i}', high, 'high')])
+    return WorkoutConfig(phases + [WorkoutPhase('Cd', 120, 'cooldown')], name)
+
+
+l3h1_4x4 = _interval_workout('l3h1_4x4', 180, 60)
+l2h2_4x4 = _interval_workout('l2h2_4x4', 120, 120)
+xtrainer_4x4 = _interval_workout('xtrainer_4x4', 180, 180)
+
+# Your current specific workout: 3 reps of (3m low, 1m high) + 2m cooldown
+standard_3x4 = l3h1_4x4
