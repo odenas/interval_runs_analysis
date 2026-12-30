@@ -48,7 +48,7 @@ class KnotExperimentTests(unittest.TestCase):
             frame = pd.DataFrame({'Time': pd.to_timedelta(seconds, unit='s'), 'HR (bpm)': 140 + seconds % 7})
             name = 'polar_2025-12-24_18-32-17'
             (data / f'{name}.csv').write_text('Name\nTest\n' + frame.to_csv(index=False))
-            reports = load_variants((30, 60), directory=data, cache=cache)
+            reports = load_variants({'2025-12-24_18-32-17': {'recording_offset_sec': 110}}, (30, 60), directory=data, cache=cache)
             self.assertEqual([p.name for p in data.glob('*.nc')], [f'{name}.nc'])
             self.assertTrue((cache / '30s' / f'{name}.nc').exists())
             for variant, spacing in [(CURRENT, 40), ('30s', 30), ('60s', 60)]:

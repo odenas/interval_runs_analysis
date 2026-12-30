@@ -14,6 +14,26 @@ Suggest a statistical model that I can fit to the data. The only transformation 
 Then, I would like to identify the peaks and the valley regions of each sample, as well as of the set as a whole.
 Then, I would like to get a measure of variability of the various parameters.
 
+## Adding a new run
+
+1. Download the CSV from Polar into `polar_data`. Keep the file name: the date and time at the end identify the session.
+2. If it wasn't the usual 3 min easy / 1 min sprint workout, add an entry to `SESSION_OPTIONS` in the first cell of `work.ipynb` first (see below).
+3. Run `work.ipynb`. The new recording is fitted once and cached next to the CSV as `.nc`, which git ignores.
+4. Look for a warning about heart rate jumps under the first cell. Then pick the new date in the first plot, and check that the curve follows the readings and that heart rate rises in the shaded sprints.
+5. If something is wrong, add an entry to `SESSION_OPTIONS` and run the notebook again from the top. This doesn't refit anything.
+6. Commit the CSV and `work.ipynb`.
+
+A normal run needs no entry. Otherwise, use the timestamp from the file name, such as `'2026-12-28_17-11-03'`, with one or more of these:
+
+| What happened | Entry |
+|---|---|
+| Bad readings during a phase | `{'bad_phases': ('S1',)}` |
+| The recording started late, e.g. by 30 s, so the peaks come too early | `{'recording_offset_sec': 30}` |
+| It was a different workout | `{'workout': l2h2_4x4}` |
+| The recording is unusable | `None` |
+
+A jump doesn't always mean a bad phase. Only mark phases where the readings themselves look wrong.
+
 ---
 
 TODO:

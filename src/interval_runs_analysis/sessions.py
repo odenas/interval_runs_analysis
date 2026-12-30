@@ -9,13 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .bspline_model import BsplineModel, MedianHdi
-from .workout import (
-    WorkoutConfig,
-    WorkoutPhase,
-    l2h2_4x4,
-    l3h1_4x4,
-    xtrainer_4x4,
-)
+from .workout import WorkoutConfig, WorkoutPhase, l3h1_4x4
 
 
 KNOT_SPACING_SEC = 40
@@ -23,21 +17,8 @@ ONSET = ('R1',)  # heart rate is still climbing from rest, so R1 is not a recove
 MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
 
 
-# Facts about a recording that its CSV does not contain, passed to TreadmillAnalytic.load. None excludes it.
-SESSION_OPTIONS = {
-    '2025-12-24_18-32-17': {'recording_offset_sec': 110},
-    '2025-12-30_11-32-46': {'bad_phases': ('S1',)},  # still falling from a false 158 BPM
-    '2026-01-05_16-54-37': None,
-    '2026-01-15_16-59-15': {'workout': xtrainer_4x4},
-    '2026-02-13_17-05-31': {'workout': l2h2_4x4},
-    '2026-03-16_16-56-12': {'workout': l2h2_4x4},
-    '2026-03-18_18-34-06': {'workout': l2h2_4x4},
-    '2026-03-30_16-56-54': {'workout': l2h2_4x4},
-    '2026-09-11_16-36-35': None,  # l2h2_4x4 with jumps at 145s and 195s and unknown recording offset
-}
-
-
-def discover_sessions(directory='polar_data'):
+def discover_sessions(session_options, directory='polar_data'):
+    """CSV path and options of each session by timestamp, leaving out those whose options are None."""
     sessions = {}
     for path in Path(directory).glob('*.[cC][sS][vV]'):
         match = re.search(r'(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$', path.stem)
@@ -45,7 +26,7 @@ def discover_sessions(directory='polar_data'):
             continue
         stamp = match.group(1)
         datetime.strptime(stamp, '%Y-%m-%d_%H-%M-%S')
-        options = SESSION_OPTIONS.get(stamp, {})
+        options = session_options.get(stamp, {})
         if options is None:
             continue
         if stamp in sessions:
@@ -73,20 +54,20 @@ def read_session(path, workout=l3h1_4x4, recording_offset_sec=0):
 
 @dataclass
 class TreadmillAnalytic:
-    """One recorded realization of a workout.
+    """One recorded and modeled realization of a workout.
 
     Measures leave out bad_phases, whose readings are unusable, and skip_phases, which are not being compared.
     """
     session_id: str
     model: BsplineModel
     workout: WorkoutConfig
+    skip_phases: tuple[str, ...]  # set by the report, so that every session compares the same phases
     start_sec: float = 0  # workout time of the first usable sample
     bad_phases: tuple[str, ...] = ()
-    skip_phases: tuple[str, ...] = ONSET
 
     @classmethod
-    def load(cls, path, session_id, workout=l3h1_4x4, recording_offset_sec=0, bad_phases=(), load_cache=True,
-             skip_phases=ONSET, knot_spacing=KNOT_SPACING_SEC):
+    def load(cls, path, session_id, skip_phases, workout=l3h1_4x4, recording_offset_sec=0, bad_phases=(),
+             load_cache=True, knot_spacing=KNOT_SPACING_SEC):
         time, hr = read_session(path, workout, recording_offset_sec)
         jumps = np.abs(np.diff(hr))
         if jumps.max() > MAX_JUMP_BPM and not bad_phases:
@@ -95,7 +76,7 @@ class TreadmillAnalytic:
         knots = sorted({*range(0, len(time), knot_spacing), len(time) - 1})
         model = BsplineModel(knots, time - time[0], hr, load_cache=load_cache,
                              cache_path=path.with_suffix('.nc') if load_cache else None)
-        return cls(session_id, model, workout, time[0], bad_phases, skip_phases)
+        return cls(session_id, model, workout, skip_phases, time[0], bad_phases)
 
     @property
     def selected_phases(self):
@@ -232,11 +213,15 @@ class TreadmillReport:
     sessions: list[TreadmillAnalytic]
 
     @classmethod
-    def load(cls, workout=l3h1_4x4, directory='polar_data', load_cache=True, skip_phases=ONSET,
+    def load(cls, workout, session_options, directory='polar_data', load_cache=True, skip_phases=ONSET,
              knot_spacing=KNOT_SPACING_SEC):
-        """Load every session of a workout, fitting those without a cached fit."""
+        """Load every session of a workout, fitting those without a cached fit.
+
+        session_options maps timestamps to facts that the CSV does not contain, as arguments for TreadmillAnalytic.load,
+        or to None to exclude the session. Sessions without an entry are normal l3h1_4x4 runs.
+        """
         workout.phases_except(skip_phases)
-        selected = {stamp: (path, options) for stamp, (path, options) in discover_sessions(directory).items()
+        selected = {stamp: (path, options) for stamp, (path, options) in discover_sessions(session_options, directory).items()
                     if options.get('workout', l3h1_4x4) == workout}
         if not selected:
             raise ValueError(f'No sessions for {workout.name} in {directory}')
@@ -246,7 +231,7 @@ class TreadmillReport:
             label = stamp[:10]
             if dates.count(label) > 1:
                 label += ' ' + stamp[11:].replace('-', ':')
-            sessions.append(TreadmillAnalytic.load(path, label, **options, load_cache=load_cache, skip_phases=skip_phases,
+            sessions.append(TreadmillAnalytic.load(path, label, skip_phases, **options, load_cache=load_cache,
                                                    knot_spacing=knot_spacing))
         return cls(workout, sessions)
 

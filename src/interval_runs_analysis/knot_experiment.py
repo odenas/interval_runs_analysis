@@ -18,10 +18,11 @@ from .workout import l3h1_4x4
 CURRENT = 'current'
 
 
-def load_variants(spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data', cache='knots_experiment'):
+def load_variants(session_options, spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data',
+                  cache='knots_experiment'):
     """Reports for the current knots and for each constant spacing, which are cached apart from directory."""
-    reports = {CURRENT: TreadmillReport.load(workout, directory)}
-    paths = [path for path, options in discover_sessions(directory).values()
+    reports = {CURRENT: TreadmillReport.load(workout, session_options, directory)}
+    paths = [path for path, options in discover_sessions(session_options, directory).values()
              if options.get('workout', l3h1_4x4) == workout]
     for spacing in spacings:
         folder = Path(cache) / f'{spacing}s'
@@ -30,7 +31,7 @@ def load_variants(spacings=(30, 40, 60), workout=l3h1_4x4, directory='polar_data
             link = folder / path.name
             if not link.exists():
                 link.symlink_to(os.path.relpath(path, folder))
-        reports[f'{spacing}s'] = TreadmillReport.load(workout, folder, knot_spacing=spacing)
+        reports[f'{spacing}s'] = TreadmillReport.load(workout, session_options, folder, knot_spacing=spacing)
     return reports
 
 
