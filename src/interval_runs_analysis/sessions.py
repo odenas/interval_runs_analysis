@@ -20,16 +20,22 @@ class SessionOptions:
     knots: tuple[int, ...] = ()
 
 
+def _knots(end, extra=()):
+    return tuple(sorted({*range(0, end, 40), *extra}))
+
+
 OVERRIDES = {
     '2025-12-24_18-32-17': SessionOptions(recording_offset_sec=110),
     '2025-12-30_11-32-46': SessionOptions(spacing=30),
     '2026-01-05_16-54-37': None,
     '2026-01-15_16-59-15': SessionOptions(xtrainer_4x4),
-    '2026-02-13_17-05-31': SessionOptions(l2h2_4x4),
-    '2026-03-16_16-56-12': SessionOptions(l2h2_4x4),
-    '2026-03-18_18-34-06': SessionOptions(l2h2_4x4),
-    '2026-03-30_16-56-54': SessionOptions(l2h2_4x4),
-    '2026-09-11_16-36-35': SessionOptions(l2h2_4x4),
+    '2026-02-13_17-05-31': SessionOptions(l2h2_4x4, knots=_knots(1087, {265, 270, 490, 530, 730, 745, 973, 980})),
+    '2026-03-16_16-56-12': SessionOptions(l2h2_4x4, knots=_knots(1136, {250, 255, 270, 487, 490, 850, 875, 970, 980})),
+    '2026-03-18_18-34-06': SessionOptions(l2h2_4x4, knots=_knots(1081)),
+    '2026-03-30_16-56-54': SessionOptions(l2h2_4x4, knots=_knots(1097, {260, 270, 970, 980, 730, 740, 630})),
+    '2026-06-14_14-53-07': SessionOptions(knots=_knots(1099, {495, 620, 668, 970, 987})),
+    '2026-09-11_16-36-35': SessionOptions(l2h2_4x4, knots=_knots(1099, {823, 887, 580})),
+    '2026-12-14_15-33-28': SessionOptions(knots=_knots(1099, {823, 887, 580})),
 }
 
 
@@ -39,21 +45,6 @@ PARTIAL_LEGACY_FITS = {
     '2026-01-18_16-31-02', '2026-01-29_17-17-32', '2026-02-03_17-40-57',
     '2026-02-11_17-17-27',
 }
-
-
-def legacy_knots(stamp):
-    settings = {
-        '2026-02-13_17-05-31': (1087, 40, {265, 270, 490, 530, 730, 745, 973, 980}),
-        '2026-03-16_16-56-12': (1136, 40, {250, 255, 270, 487, 490, 850, 875, 970, 980}),
-        '2026-03-30_16-56-54': (1097, 40, {260, 270, 970, 980, 730, 740, 630}),
-        '2026-06-14_14-53-07': (1099, 40, {495, 620, 668, 970, 987}),
-        '2026-09-11_16-36-35': (1099, 40, {823, 887, 580}),
-        '2026-12-14_15-33-28': (1099, 40, {823, 887, 580}),
-    }
-    if stamp not in settings:
-        return ()
-    end, spacing, extra = settings[stamp]
-    return tuple(sorted(set(range(0, end, spacing)) | extra))
 
 
 def discover_sessions(directory='polar_data', overrides=None):
@@ -107,9 +98,8 @@ def load_report(workout=l3h1_4x4, directory='polar_data', overrides=None, load_c
             warnings.warn(f'{stamp}: verify recording offset; last peak appears early', stacklevel=2)
         suffix = '.full.nc' if stamp in PARTIAL_LEGACY_FITS else '.nc'
         cache_path = path.with_suffix(suffix) if load_cache else None
-        candidates = legacy_knots(stamp) or tuple(range(0, len(time), opt.spacing))
         model = BsplineModel(knots - time[0], time - time[0], hr, load_cache=load_cache,
-                             cache_path=cache_path, legacy_knots=candidates)
+                             cache_path=cache_path)
         label = stamp[:10]
         if dates.count(label) > 1:
             label += ' ' + stamp[11:].replace('-', ':')

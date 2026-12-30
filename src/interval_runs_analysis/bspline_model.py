@@ -31,11 +31,6 @@ class MedianHdi:
         return self.hdi[..., 1]
 
 
-def spline_basis(time, knots, degree=3):
-    transformer = SplineTransformer(knots=knots, degree=degree, include_bias=True)
-    return transformer.fit_transform(time.reshape(-1, 1))
-
-
 def fit_bayesian_spline(hr_data, knot_basis,  sample_size):
     """
     Factored model definition.
@@ -77,13 +72,11 @@ class BsplineModel:
 
     trace: xr.DataTree = field(init=False, repr=False)
 
-    legacy_knots: InitVar[tuple[int, ...]] = ()
-
-    def __post_init__(self, load_cache: bool, cache_path: Path | None, legacy_knots):
+    def __post_init__(self, load_cache: bool, cache_path: Path | None):
         """Coordinates the model fitting and signal generation."""
 
         self.knots = np.sort(np.asarray(self.knots).reshape(-1, 1), axis=0)
-        basis = spline_basis(self.time_sec, self.knots)
+        basis = self._spline_basis()
         if load_cache and cache_path is not None and cache_path.exists():
             self.trace = az.from_netcdf(cache_path)
             if self.hr is not None and not np.array_equal(self.trace.observed_data.obs.values, self.hr):
@@ -93,18 +86,18 @@ class BsplineModel:
             if 'spline_knots' in posterior.attrs:
                 if not np.array_equal(posterior.attrs['spline_knots'], self.knots.ravel()):
                     raise ValueError(f'{cache_path}: knot settings changed; restore them or explicitly refit')
-            else:
-                if legacy_knots:
-                    self.knots = np.asarray(legacy_knots).reshape(-1, 1)
-                    basis = spline_basis(self.time_sec, self.knots)
-                if len(weights) != basis.shape[1] or not np.allclose(np.einsum('ij,j->i', basis, weights), posterior.mu.values[0, 0]):
-                    warnings.warn(f'{cache_path}: legacy knots could not be verified; hiding markers', stacklevel=2)
-                    self.knots = np.empty((0, 1))
+            elif len(weights) != basis.shape[1] or not np.allclose(np.einsum('ij,j->i', basis, weights), posterior.mu.values[0, 0]):
+                warnings.warn(f'{cache_path}: knots could not be verified; hiding markers', stacklevel=2)
+                self.knots = np.empty((0, 1))
         else:
             self.trace = fit_bayesian_spline(self.hr, basis, self.n_samples)
             self.trace.posterior.attrs['spline_knots'] = self.knots.flatten().tolist()
             if cache_path is not None:
                 self.trace.to_netcdf(str(cache_path))
+
+    def _spline_basis(self):
+        transformer = SplineTransformer(knots=self.knots, degree=3, include_bias=True)
+        return transformer.fit_transform(self.time_sec.reshape(-1, 1))
 
 
 @dataclass
