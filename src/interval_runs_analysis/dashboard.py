@@ -1,8 +1,10 @@
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
-from .bspline_model import MedianHdi
 from plotly.subplots import make_subplots
+
+from .bspline_model import MedianHdi
 
 
 def _progression_range(stats):
@@ -125,38 +127,38 @@ def recovery_history_chart(report, *, normalized=False):
     for intensity, colors in palettes.items():
         phases = samples[samples.intensity == intensity].groupby('interval', sort=False)
         for i, (phase, frame) in enumerate(phases):
-            groups = frame.groupby('session_id').value
-            means = groups.mean().reindex(dates)
-            bounds = groups.quantile([.055, .945]).unstack().reindex(dates)
+            stats = {date: MedianHdi.from_samples(values.to_numpy()) for date, values in frame.groupby('session_id').value}
+            medians, lower, upper = (pd.Series({date: getattr(stat, name) for date, stat in stats.items()}).reindex(dates)
+                                     for name in ('median', 'hdi_lower', 'hdi_upper'))
             recovery = intensity == 'cooldown'
             units = 'BPM' if recovery else 'BPM/s'
             label = 'HRR60' if recovery else f'{phase} · {intensity}'
             hover = '%{y:.3f} ' + units
-            values = means
+            values = medians
             if normalized:
-                first = means.first_valid_index()
-                if first is None or np.isclose(means[first], 0):
+                first = medians.first_valid_index()
+                if first is None or np.isclose(medians[first], 0):
                     skipped.append(phase)
                     continue
-                baseline = means[first]
-                values = (means - baseline) * 100 / abs(baseline)
-                bounds = (bounds - baseline) * 100 / abs(baseline)
+                baseline = medians[first]
+                values, lower, upper = ((stat - baseline) * 100 / abs(baseline) for stat in (medians, lower, upper))
                 hover = ('%{y:+.1f}% · %{customdata:.3f} ' + units +
                          f'<br>Baseline {first}: {baseline:.3f} {units}')
             elif recovery:
                 label += ' · right axis'
             color = colors[i % len(colors)]
             fig.add_trace(go.Scatter(
-                x=dates, y=values, customdata=means, name=label, mode='lines+markers',
+                x=dates, y=values, customdata=medians, name=label, mode='lines+markers',
                 line={'color': color, 'width': 2, 'dash': 'dash' if recovery else 'solid'},
                 marker={'size': 8 if recovery else 6, 'symbol': 'diamond' if recovery else 'circle'},
-                error_y={'type': 'data', 'symmetric': False, 'visible': False, 'thickness': 1, 'width': 2,
-                             'array': bounds[.945] - values, 'arrayminus': values - bounds[.055]},
+                error_y={'type': 'data', 'symmetric': False, 'visible': False, 'thickness': 1.5, 'width': 4,
+                             'array': upper - values, 'arrayminus': values - lower},
                 hovertemplate=f'<b>{label}</b>  {hover}<extra></extra>',
             ), secondary_y=recovery and not normalized)
 
+    sizes = [trace.marker.size for trace in fig.data]
     title = 'Change from first available session' if normalized else 'Heart rate response and recovery'
-    subtitle = 'Signed change divided by the absolute baseline mean' if normalized else 'Phase peaks on the left · HRR60 on the right'
+    subtitle = 'Signed change divided by the absolute baseline median' if normalized else 'Phase peaks on the left · HRR60 on the right'
     if skipped:
         subtitle += ' · Undefined baseline: ' + ', '.join(skipped)
     fig.update_layout(
@@ -164,8 +166,8 @@ def recovery_history_chart(report, *, normalized=False):
         title=f'{title}<br><sup>{subtitle}</sup>', margin={'t': 115, 'b': 95},
         legend={'orientation': 'h', 'y': -.19, 'x': .5, 'xanchor': 'center'},
         updatemenus=[{'type': 'buttons', 'direction': 'right', 'x': 1, 'xanchor': 'right', 'y': 1.02,
-                          'yanchor': 'bottom', 'buttons': [{'label': label, 'method': 'restyle', 'args': [{'error_y.visible': visible}]}
-                                                     for label, visible in [('Means', False), ('89% intervals', True)]]}],
+                          'yanchor': 'bottom', 'buttons': [{'label': label, 'method': 'restyle', 'args': [{'error_y.visible': visible, 'marker.size': size}]}
+                                                     for label, visible, size in [('Medians', False, sizes), ('89% HDI', True, 3)]]}],
     )
     fig.update_xaxes(type='date', hoverformat='%Y-%m-%d %H:%M', showgrid=False)
     fig.update_yaxes(title_text='Change from baseline' if normalized else 'Peak HR change (BPM/s)',

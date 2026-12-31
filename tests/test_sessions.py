@@ -1,184 +1,195 @@
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+import warnings
 
-import arviz as az
 import numpy as np
-import pandas as pd
 
-from interval_runs_analysis.cardiac_cost import CardiacCostCharts
-from interval_runs_analysis.sessions import ONSET, TreadmillReport, discover_sessions, read_session
-from interval_runs_analysis.workout import (
-    l2h2_4x4,
-    l3h1_4x4,
-    xtrainer_4x4,
+from interval_runs_analysis.sessions import discover_sessions, read_session
+from interval_runs_analysis.workout import l2h2_4x4, l3h1_4x4, xtrainer_4x4
+
+from .support import (
+    LENGTH,
+    STAMP,
+    PolarTestCase,
+    known_session,
+    make_report,
+    make_session,
+    signal,
 )
 
 
-class SessionTests(unittest.TestCase):
-    def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.stamp = '2027-01-01_12-00-00'
-        self.path = self.root / f'polar_{self.stamp}.csv'
-        self.hr = np.abs(np.arange(1100) % 40 - 20) + 110
-        self.data = pd.DataFrame({'Time': pd.to_timedelta(np.arange(1100), unit='s'), 'HR (bpm)': self.hr})
-        self.save()
+class ReadingTests(PolarTestCase):
+    def test_discovery(self):
+        early = '2026-12-31_12-00-00'
+        self.write(self.hr, early, suffix='.CSV')
+        (self.root / 'notes.csv').touch()
+        options = {'recording_offset_sec': 5}
+        sessions = discover_sessions({STAMP: options}, self.root)
+        self.assertEqual(list(sessions), [early, STAMP])
+        self.assertEqual(sessions[early][1], {})
+        self.assertEqual(sessions[STAMP], (self.path, options))
+        self.assertEqual(list(discover_sessions({STAMP: None}, self.root)), [early])
 
-    def save(self):
-        self.path.write_text('Name\nTest\n' + self.data.to_csv(index=False))
+    def test_duplicate_sessions_are_rejected(self):
+        (self.root / f'copy_{STAMP}.csv').touch()
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            discover_sessions({}, self.root)
 
-    def load(self, options=None, **kwargs):
-        return TreadmillReport.load(l3h1_4x4, {self.stamp: options or {}}, self.root, **kwargs)
-
-    def test_discovery_and_alignment(self):
-        path, options = discover_sessions({}, self.root)[self.stamp]
-        self.assertEqual(options, {})
-        time, hr = read_session(path, recording_offset_sec=-5)
+    def test_alignment(self):
+        time, hr = read_session(self.path, recording_offset_sec=-5)
         np.testing.assert_array_equal(hr, self.hr)
-        np.testing.assert_array_equal(time, np.arange(1100) - 5)
-        self.assertEqual(discover_sessions({self.stamp: None}, self.root), {})
+        np.testing.assert_array_equal(time, np.arange(LENGTH) - 5)
 
-    def test_physical_windows_and_selection(self):
-        for workout, duration in [(l3h1_4x4, 1080), (l2h2_4x4, 1080), (xtrainer_4x4, 1560)]:
-            self.assertEqual(workout.total_duration, duration)
-            self.assertEqual(workout.get_cooldown_window()[0], duration - 120)
-            self.assertEqual([p.name for p in workout.phases_except(ONSET)],
-                             ['S1', 'R2', 'S2', 'R3', 'S3', 'R4', 'S4', 'Cd'])
-            self.assertEqual(workout.phases_except(('R1', 'S1')), workout.phases[2:])
-            self.assertEqual(workout.phases_except(()), workout.phases)
-            with self.assertRaisesRegex(ValueError, 'sprint'):
-                workout.phases_except(('S1', 'S2', 'S3', 'S4'))
-            with self.assertRaisesRegex(ValueError, 'no phases named'):
-                workout.phases_except(('S5',))
+    def test_missing_edge_readings_keep_workout_time(self):
+        self.hr[:20] = self.hr[-10:] = np.nan
+        time, hr = read_session(self.write(self.hr), recording_offset_sec=5)
+        np.testing.assert_array_equal(time, np.arange(25, LENGTH - 5))
+        np.testing.assert_array_equal(hr, self.hr[20:-10])
 
-    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
-    def test_analysis_reuses_fit_and_physical_clock(self, fit):
-        t = np.arange(len(self.hr)) - 10
-        mu = np.broadcast_to(170 - np.abs(t - 960) / 2, (2, 500, len(t)))
-        accel = np.broadcast_to(np.where(t == 30, 5., -1.), mu.shape)
-        fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': accel, 'w': np.ones((2, 500, 31))},
-                                         'observed_data': {'obs': self.hr}})
-        report = self.load({'recording_offset_sec': -10})
-        full = report.skipping()
-        self.assertIs(report.sessions[0].model, full.sessions[0].model)
-        for view in (full, report):
-            self.assertEqual(view.sessions[0].model.time_sec[0], 0)
-            self.assertEqual(view.sessions[0].model.knots[0, 0], 0)
-            np.testing.assert_array_equal(view.sessions[0].time, t)
-            self.assertEqual(view.sessions[0].knots[0, 0], -10)
-            self.assertEqual(view.sessions[0].knots[-1, 0], t[-1])
-        self.assertEqual(full.sessions[0].get_acceleration_peaks()[0][1].median, 5)
-        self.assertEqual(report.sessions[0].get_acceleration_peaks()[0][1].median, -1)
-        for view in (full, report):
-            self.assertEqual(view.sessions[0].get_hrr60()[1].median, 30)
-        charts = CardiacCostCharts(report)
-        self.assertEqual(charts.history().data[0].name, 'R2')
-        differences = [t.name for t in charts.differences().data]
-        self.assertIn('R4 − R2', differences)
-        self.assertIn('S4 − S1', differences)
-        self.assertEqual(charts.heatmap().data[0].x[0], 'S1')
-        self.assertAlmostEqual(charts.stats['S4'][0, 0], 155)
-        no_cd = report.skipping('R1', 'Cd')
-        self.assertIsNone(no_cd.sessions[0].hrr60_samples())
-        self.assertNotIn('Cd', no_cd.sessions[0].get_cardiac_costs().interval.values)
-        fit.assert_called_once()
+    def test_gaps_are_rejected(self):
+        with self.subTest('missing second'), self.assertRaisesRegex(ValueError, 'without gaps'):
+            read_session(self.write(np.delete(self.hr, 5), seconds=np.delete(np.arange(LENGTH), 5)))
+        self.hr[500] = np.nan
+        with self.subTest('missing reading'), self.assertRaisesRegex(ValueError, 'missing HR'):
+            read_session(self.write(self.hr))
 
-    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
-    def test_punch_ignores_rises_outside_the_sprint(self, fit):
-        t = np.arange(len(self.hr))
-        accel = np.select([t == 130, t == 200, t == 245], [9., 2., 8.], 0.)
-        fit.return_value = az.from_dict({'posterior': {'mu': np.broadcast_to(self.hr, (2, 500, len(t))),
-                                                       'accel': np.broadcast_to(accel, (2, 500, len(t)))},
-                                         'observed_data': {'obs': self.hr}})
-        phase, peak = self.load().sessions[0].get_acceleration_peaks()[0]
-        self.assertEqual((phase.name, peak.median), ('S1', 2))
+    def test_recordings_that_do_not_fit_the_workout_are_rejected(self):
+        first_sprint_end = l3h1_4x4.get_windows('high')[0][1]
+        cooldown_start = l3h1_4x4.get_cooldown_window()[0]
+        for name, workout, offset in [('longer workout', xtrainer_4x4, 0),
+                                      ('starts after S1', l3h1_4x4, first_sprint_end + 1),
+                                      ('ends before cooldown', l3h1_4x4, cooldown_start - LENGTH)]:
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'check workout and recording offset'):
+                read_session(self.path, workout, offset)
 
-    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
-    def test_jumps_warn_and_bad_phases_leave_gaps(self, fit):
-        self.data.loc[130:, 'HR (bpm)'] += 40
-        self.save()
-        hr = self.data['HR (bpm)'].to_numpy()
-        values = np.broadcast_to(hr, (2, 500, len(hr)))
-        fit.return_value = az.from_dict({'posterior': {'mu': values, 'accel': values}, 'observed_data': {'obs': hr}})
-        with self.assertWarnsRegex(UserWarning, 'jumps.*at 130s'):
-            self.assertEqual(len(self.load(load_cache=False).sessions), 1)
 
-        def marked(*phases):
-            return self.load({'bad_phases': phases}, load_cache=False)
-
-        report = marked('S1').skipping()
-        session = report.sessions[0]
-        self.assertNotIn('S1', [phase.name for phase, _ in session.get_acceleration_peaks()])
-        first, last = session.get_first_last_punch()
-        self.assertTrue(np.isnan(first.median))
-        self.assertTrue(np.isfinite(last.median))
-        self.assertTrue(np.isnan(CardiacCostCharts(report).stats['S1'][0, 0]))
-        self.assertIsNotNone(session.hrr60_samples())
-        self.assertIsNone(marked('S4').sessions[0].hrr60_samples())
-        with self.assertRaisesRegex(ValueError, 'unknown bad_phases'):
-            marked('S9')
-
-    def test_misspelled_options_are_rejected(self):
-        with self.assertRaisesRegex(TypeError, 'bad_phase'):
-            self.load({'bad_phase': ('S1',)})
-
-    def test_start_includes_missing_first_readings(self):
-        self.data['HR (bpm)'] = self.data['HR (bpm)'].astype(float)
-        self.data.loc[:19, 'HR (bpm)'] = np.nan
-        self.save()
-        self.assertEqual(read_session(self.path, recording_offset_sec=5)[0][0], 25)
-
-    def test_missing_second(self):
-        self.data = self.data.drop(5)
-        self.save()
-        with self.assertRaisesRegex(ValueError, 'without gaps'):
-            read_session(self.path)
-
-    @patch('interval_runs_analysis.bspline_model.fit_bayesian_spline')
-    def test_new_cache_and_stale_inputs(self, fit):
-        mu = np.broadcast_to(self.hr, (2, 500, len(self.hr)))
-        fit.return_value = az.from_dict({'posterior': {'mu': mu, 'accel': mu, 'w': np.ones((2, 500, 25))},
-                                         'observed_data': {'obs': self.hr}})
-        first = self.load().sessions[0]
-        cached = self.load().sessions[0]
+class LoadingTests(PolarTestCase):
+    def test_fit_is_cached_and_stale_inputs_are_rejected(self):
+        first, cached = self.load().sessions[0], self.load().sessions[0]
         np.testing.assert_array_equal(first.post_mu, cached.post_mu)
         with self.assertRaisesRegex(ValueError, 'knot settings'):
             self.load(knot_spacing=30)
-        self.data.loc[0, 'HR (bpm)'] += 1
-        self.save()
+        self.hr[0] += 1
+        self.write(self.hr)
         with self.assertRaisesRegex(ValueError, 'observations differ'):
             self.load()
-        fit.assert_called_once()
+        self.fit.assert_called_once()
+
+    def test_fitting_in_memory_neither_writes_nor_reads_the_cache(self):
+        self.load(load_cache=False)
+        self.assertEqual(list(self.root.glob('*.nc')), [])
+        self.load()
+        self.load(load_cache=False)
+        self.assertEqual(self.fit.call_count, 3)
+
+    def test_views_share_fit_and_physical_clock(self):
+        report = self.load({'recording_offset_sec': -10})
+        full = report.skipping()
+        self.assertIs(report.sessions[0].model, full.sessions[0].model)
+        self.assertEqual((report.selected_phases[0].name, full.selected_phases[0].name), ('S1', 'R1'))
+        for view in (full, report):
+            session = view.sessions[0]
+            self.assertEqual((session.model.time_sec[0], session.model.knots[0, 0]), (0, 0))
+            np.testing.assert_array_equal(session.time, np.arange(LENGTH) - 10)
+            self.assertEqual((session.knots[0, 0], session.knots[-1, 0]), (-10, LENGTH - 11))
+        self.fit.assert_called_once()
+
+    def test_only_sessions_of_the_workout_are_loaded(self):
+        self.write(self.hr, '2027-01-02_12-00-00')
+        options = {'workout': l2h2_4x4}
+        self.assertEqual([s.session_id for s in self.load(options).sessions], ['2027-01-02'])
+        self.assertEqual([s.session_id for s in self.load(options, workout=l2h2_4x4).sessions], ['2027-01-01'])
+        with self.assertRaisesRegex(ValueError, 'No sessions'):
+            self.load(workout=l2h2_4x4)
+
+    def test_sessions_on_the_same_day_are_labeled_by_time(self):
+        self.write(self.hr, '2027-01-01_18-30-00')
+        self.assertEqual([s.session_id for s in self.load().sessions], ['2027-01-01 12:00:00', '2027-01-01 18:30:00'])
+
+    def test_jumps_warn_until_bad_phases_are_marked(self):
+        self.hr[130:] += 40
+        self.write(self.hr)
+        with self.assertWarnsRegex(UserWarning, 'jumps.*at 130s'):
+            self.assertEqual(len(self.load().sessions), 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            self.load({'bad_phases': ('R1',)})
+
+    def test_invalid_options_are_rejected(self):
+        for options, error, message in [({'bad_phase': ('S1',)}, TypeError, 'bad_phase'),
+                                        ({'bad_phases': ('S9',)}, ValueError, 'unknown bad_phases')]:
+            with self.subTest(message), self.assertRaisesRegex(error, message):
+                self.load(options)
 
 
-class CardiacCostTests(unittest.TestCase):
-    def setUp(self):
-        sessions = []
-        for day in (1, 2):
-            session = Mock(session_id=f'2026-01-0{day}')
-            session.get_cardiac_costs.return_value = pd.concat([
-                pd.DataFrame({'session_id': session.session_id, 'interval': p.name,
-                                  'cc': 300 + np.arange(21) + day * 20 + i * 5})
-                for i, p in enumerate(l3h1_4x4.phases) if day == 2 or p.name != 'Cd'])
-            sessions.append(session)
-        self.charts = CardiacCostCharts(Mock(sessions=sessions, selected_phases=l3h1_4x4.phases))
+class MeasureTests(unittest.TestCase):
+    def peaks(self, session):
+        return {phase.name: peak.median for phase, peak in session.get_acceleration_peaks()}
 
-    def test_paired_differences(self):
-        traces = {t.name: t for t in self.charts.differences().data}
-        np.testing.assert_allclose(traces['R3 − R1'].y, [20, 20])
-        np.testing.assert_allclose(traces['R3 − R1'].customdata, [[20, 20], [20, 20]])
-        np.testing.assert_allclose(traces['R3 − R2'].y, [10, 10])
+    def test_punches(self):
+        session = known_session(first=5, last=3)
+        self.assertEqual([stat.median for stat in session.get_first_last_punch()], [5, 3])
 
-    def test_units_and_missing_cooldown(self):
-        history = self.charts.history()
-        bpm = history.layout.updatemenus[2].buttons[1].args[0]
-        np.testing.assert_allclose(bpm['y'][0], np.array(history.data[0].y) / 3)
-        self.assertTrue(np.isnan(history.data[-1].y[0]))
-        median, average, baseline = self.charts.heatmap().data
-        self.assertTrue(np.isnan(median.z[0, -1]))
-        self.assertEqual(baseline.z[1, -1], 0)
-        self.assertAlmostEqual(median.z[0, 0], 100 * (330 / 340 - 1))
-        self.assertAlmostEqual(average.z[0, 0], 110)
+    def test_punch_ignores_rises_outside_the_sprint(self):
+        session = make_session(signal({}, 120), signal({130: 9, 200: 2, 245: 8}), skip_phases=())
+        self.assertEqual(self.peaks(session)['S1'], 2)
+        self.assertEqual(self.peaks(session)['R1'], 9)
+
+    def test_punch_uses_workout_time(self):
+        for start_sec, expected in [(0, 4), (10, 4), (60, 0)]:
+            with self.subTest(start_sec=start_sec):
+                session = make_session(signal({}, 120), signal({185: 4}), start_sec=start_sec)
+                self.assertEqual(self.peaks(session)['S1'], expected)
+
+    def test_recovery_is_the_steepest_fall(self):
+        session = make_session(signal({}, 120), signal({300: -2, 320: -4, 340: 6}))
+        self.assertEqual(self.peaks(session)['R2'], -4)
+
+    def test_bad_phases_leave_gaps(self):
+        session = known_session(last=3, bad_phases=('S1',))
+        first, last = session.get_first_last_punch()
+        self.assertTrue(np.isnan(first.median))
+        self.assertEqual(last.median, 3)
+        self.assertNotIn('S1', self.peaks(session))
+        self.assertNotIn('S1', session.get_cardiac_costs().interval.values)
+        self.assertIsNotNone(session.hrr60_samples())
+
+    def test_hrr60(self):
+        for skip_phases in [(), ('R1',)]:
+            with self.subTest(skip_phases=skip_phases):
+                self.assertAlmostEqual(known_session(hrr60=30, skip_phases=skip_phases).get_hrr60()[1].median, 30)
+
+    def test_hrr60_needs_last_sprint_and_cooldown(self):
+        for options in [{'bad_phases': ('S4',)}, {'bad_phases': ('Cd',)}, {'skip_phases': ('Cd',)}]:
+            with self.subTest(options):
+                session = known_session(**options)
+                self.assertIsNone(session.hrr60_samples())
+                self.assertTrue(np.isnan(session.get_hrr60()[1].median))
+
+    def test_hrr60_needs_sixty_seconds_after_the_peak(self):
+        session = make_session(170 - np.abs(np.arange(1000) - 960) / 2)
+        with self.assertWarnsRegex(UserWarning, 'insufficient recovery'):
+            self.assertIsNone(session.hrr60_samples())
+
+    def test_cardiac_cost_counts_beats(self):
+        costs = make_session(signal({}, 120), skip_phases=()).get_cardiac_costs().groupby('interval').cc.mean()
+        np.testing.assert_allclose(costs[['R1', 'S1', 'Cd']], [360, 120, 240])
+
+    def test_cardiac_cost_leaves_out_skipped_phases(self):
+        costs = make_session(signal({}, 120), skip_phases=('R1', 'Cd')).get_cardiac_costs()
+        self.assertEqual(list(costs.interval.unique()), ['S1', 'R2', 'S2', 'R3', 'S3', 'R4', 'S4'])
+
+    def test_cardiac_cost_leaves_out_incomplete_phases(self):
+        session = make_session(signal({}, 120, length=1000), skip_phases=(), start_sec=10)
+        with self.assertWarnsRegex(UserWarning, 'omitting incomplete'):
+            intervals = session.get_cardiac_costs().interval.unique()
+        self.assertEqual(list(intervals), ['S1', 'R2', 'S2', 'R3', 'S3', 'R4', 'S4'])
+
+    def test_recovery_samples(self):
+        sessions = [known_session(skip_phases=()), known_session(skip_phases=(), session_id='2027-01-02', bad_phases=('S4',))]
+        samples = make_report(*sessions).recovery_samples()
+        complete, partial = (samples[samples.session_id == s.session_id].groupby('interval') for s in sessions)
+        names = ['R1', 'S1', 'R2', 'HRR60']
+        self.assertEqual(complete.intensity.first()[names].tolist(), ['onset', 'high', 'low', 'cooldown'])
+        np.testing.assert_allclose(complete.value.mean()[names], [0, 5, -2, 30], atol=1e-9)
+        self.assertNotIn('Cd', complete.groups)
+        self.assertEqual(set(complete.groups) - set(partial.groups), {'S4', 'HRR60'})

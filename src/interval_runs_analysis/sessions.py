@@ -11,7 +11,6 @@ import pandas as pd
 from .bspline_model import BsplineModel, MedianHdi
 from .workout import WorkoutConfig, WorkoutPhase, l3h1_4x4
 
-
 KNOT_SPACING_SEC = 40
 ONSET = ('R1',)  # heart rate is still climbing from rest, so R1 is not a recovery
 MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
