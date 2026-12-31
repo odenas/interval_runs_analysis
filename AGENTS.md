@@ -1,4 +1,4 @@
-The project is managed with uv (Python >=3.13, ArviZ 1.x, PyMC 6). Run `uv sync` to create .venv with the package installed in editable mode; add dependencies with `uv add` (`uv add --dev` for notebook tooling). Run work.ipynb from the repo root with the .venv/bin/python kernel. Verify with `uv run python -B -m unittest -v interval_runs_analysis.test_sessions interval_runs_analysis.test_knot_experiment`. Use MPLBACKEND=Agg for headless plot checks.
+The project is managed with uv (Python >=3.13, ArviZ 1.x, PyMC 6). Run `uv sync` to create .venv with the package installed in editable mode; add dependencies with `uv add` (`uv add --dev` for notebook tooling). Run work.ipynb from the repo root with the .venv/bin/python kernel. Verify with `uv run python -B -m unittest discover -v -s tests -t .` from the repo root. Use MPLBACKEND=Agg for headless plot checks.
 
 Library code lives in src/interval_runs_analysis. Use relative imports between its modules, and `from interval_runs_analysis.<module> import ...` in notebooks and tests.
 
