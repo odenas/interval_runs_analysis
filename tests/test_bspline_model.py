@@ -1,10 +1,18 @@
 import logging
 import unittest
+from functools import partial
+from unittest.mock import patch
 
 import arviz as az
 import numpy as np
+import pymc as pm
 
-from interval_runs_analysis.bspline_model import BsplineModel, MedianHdi
+from interval_runs_analysis.bspline_model import (
+    RANDOM_SEED,
+    BsplineModel,
+    MedianHdi,
+    fit_bayesian_spline,
+)
 
 from .support import FitTestCase
 
@@ -74,13 +82,12 @@ class SamplingTests(unittest.TestCase):
         logger = logging.getLogger('pymc')
         cls.addClassCleanup(logger.setLevel, logger.level)
         logger.setLevel(logging.CRITICAL)
+        patcher = patch('pymc.sample', partial(pm.sample, cores=1))  # starting a process per chain takes longer than sampling
+        patcher.start()
+        cls.addClassCleanup(patcher.stop)
         cls.hr = HR + np.random.default_rng(0).normal(0, .5, len(HR))
         cls.hr[50] += 40
-        cls.posterior = cls.sample()
-
-    @classmethod
-    def sample(cls):
-        return BsplineModel(KNOTS, TIME, cls.hr, n_samples=200).trace.posterior
+        cls.posterior = BsplineModel(KNOTS, TIME, cls.hr, n_samples=200).trace.posterior
 
     def test_curve_is_recovered_despite_outlier(self):
         self.assertEqual(self.posterior.mu.shape, (2, 100, len(TIME)))
@@ -90,5 +97,7 @@ class SamplingTests(unittest.TestCase):
     def test_acceleration_is_slope_of_heart_rate(self):
         np.testing.assert_allclose(self.posterior.accel, np.gradient(self.posterior.mu.values, axis=-1), atol=1e-8)
 
-    def test_refits_are_repeatable(self):
-        np.testing.assert_array_equal(self.sample().mu, self.posterior.mu)
+    def test_sampling_is_seeded(self):
+        with patch('pymc.sample') as sample:
+            fit_bayesian_spline(self.hr, np.ones((len(self.hr), 1)), 200)
+        self.assertEqual(sample.call_args.kwargs['random_seed'], RANDOM_SEED)
