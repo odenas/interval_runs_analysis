@@ -2,7 +2,7 @@ The project is managed with uv (Python >=3.13, ArviZ 1.x, PyMC 6). Run `uv sync`
 
 Library code lives in src/interval_runs_analysis. Use relative imports between its modules, and `from interval_runs_analysis.<module> import ...` in notebooks and tests.
 
-Tests live in the tests package, one module per library module. Build inputs with tests/support.py: make_session and known_session give sessions with known answers, FitTestCase replaces sampling with least squares, and PolarTestCase also provides a CSV recording. Only SamplingTests runs PyMC. Plotting functions are deliberately not covered beyond the chart checks in test_cardiac_cost.py.
+Tests live in the tests package, one module per library module. Build inputs with tests/support.py: make_session and known_session give sessions with known answers, FitTestCase replaces sampling with least squares, and PolarTestCase also provides a CSV recording. Only SamplingTests runs PyMC. Plotting functions are deliberately not covered beyond the chart checks in test_charts.py. All charts are in charts.py, with one class per question they answer; each class takes a report and its methods return Plotly figures.
 
 WorkoutConfig always describes four physical pairs plus cooldown. The default l3h1_4x4 is also available under the legacy standard_3x4 alias. Skip phases by name with skip_phases (default ONSET, i.e. R1) or switch via report.skipping('R1', 'S1') without sampling; report.skipping() compares the full workout. Select phases by name from report.selected_phases, never by trimming observations. R1 is onset, not active recovery. skip_phases is a choice for the whole report, while bad_phases marks unusable readings in one session.
 

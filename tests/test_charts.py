@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.bspline_model import MedianHdi
-from interval_runs_analysis.cardiac_cost import CardiacCostCharts
+from interval_runs_analysis.charts import CardiacCostCharts
 from interval_runs_analysis.workout import l3h1_4x4
 
 from .support import LENGTH, make_report, make_session
