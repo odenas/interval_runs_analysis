@@ -12,42 +12,28 @@ from .bspline_model import BsplineModel, MedianHdi
 from .workout import WorkoutConfig, WorkoutPhase, l3h1_4x4
 
 KNOT_SPACING_SEC = 40
-ONSET = ('R1',)  # heart rate is still climbing from rest, so R1 is not a recovery
+ONSET = ("R1",)  # heart rate is still climbing from rest, so R1 is not a recovery
 MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
 
 
-def discover_sessions(session_options, directory='polar_data'):
-    """CSV path and options of each session by timestamp, leaving out those whose options are None."""
-    sessions = {}
-    for path in Path(directory).glob('*.[cC][sS][vV]'):
-        match = re.search(r'(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$', path.stem)
-        if not match:
-            continue
-        stamp = match.group(1)
-        datetime.strptime(stamp, '%Y-%m-%d_%H-%M-%S')
-        options = session_options.get(stamp, {})
-        if options is None:
-            continue
-        if stamp in sessions:
-            raise ValueError(f'Duplicate Polar session: {stamp}')
-        sessions[stamp] = (path, options)
-    return dict(sorted(sessions.items()))
-
-
-def read_session(path, workout=l3h1_4x4, recording_offset_sec=0):
-    """Seconds since the start of the workout, and the heart rate at each."""
-    data = pd.read_csv(path, skiprows=2, usecols=['Time', 'HR (bpm)'])
-    seconds = pd.to_timedelta(data['Time']).dt.total_seconds().to_numpy()
-    hr = data['HR (bpm)'].to_numpy(dtype=float)
+def read_session(
+    path: str | Path, workout: WorkoutConfig, recording_offset_sec: int = 0
+):
+    data = pd.read_csv(path, skiprows=2, usecols=["Time", "HR (bpm)"])
+    seconds = pd.to_timedelta(data["Time"]).dt.total_seconds().to_numpy()
+    hr = data["HR (bpm)"].to_numpy(dtype=float)
     valid = np.flatnonzero(np.isfinite(hr))
-    if len(valid) < 2 or not np.isfinite(hr[valid[0]:valid[-1]+1]).all():
-        raise ValueError(f'{path}: check missing HR readings')
+    if len(valid) < 2 or not np.isfinite(hr[valid[0] : valid[-1] + 1]).all():
+        raise ValueError(f"{path}: check missing HR readings")
     if not np.all(np.diff(seconds) == 1):
-        raise ValueError(f'{path}: expected one reading per second without gaps')
+        raise ValueError(f"{path}: expected one reading per second without gaps")
     time = seconds[valid] - seconds[0] + recording_offset_sec
     hr = hr[valid]
-    if time[-1] < workout.get_cooldown_window()[0] or time[0] > workout.get_windows('high')[0][1]:
-        raise ValueError(f'{path}: check workout and recording offset')
+    if (
+        time[-1] < workout.get_cooldown_window()[0]
+        or time[0] > workout.get_windows("high")[0][1]
+    ):
+        raise ValueError(f"{path}: check workout and recording offset")
     return time, hr
 
 
@@ -57,24 +43,44 @@ class TreadmillAnalytic:
 
     Measures leave out bad_phases, whose readings are unusable, and skip_phases, which are not being compared.
     """
+
     session_id: str
     model: BsplineModel
     workout: WorkoutConfig
-    skip_phases: tuple[str, ...]  # set by the report, so that every session compares the same phases
+    skip_phases: tuple[
+        str, ...
+    ]  # set by the report, so that every session compares the same phases
     start_sec: float = 0  # workout time of the first usable sample
     bad_phases: tuple[str, ...] = ()
 
     @classmethod
-    def load(cls, path, session_id, skip_phases, workout=l3h1_4x4, recording_offset_sec=0, bad_phases=(),
-             load_cache=True, knot_spacing=KNOT_SPACING_SEC):
+    def from_polar_file(
+        cls,
+        path: str | Path,
+        session_id: str,
+        skip_phases: tuple,
+        workout: WorkoutConfig = l3h1_4x4,
+        recording_offset_sec: int = 0,
+        bad_phases: tuple = (),
+        load_cache: bool = True,
+        knot_spacing: int = KNOT_SPACING_SEC,
+    ):
         time, hr = read_session(path, workout, recording_offset_sec)
         jumps = np.abs(np.diff(hr))
         if jumps.max() > MAX_JUMP_BPM and not bad_phases:
-            warnings.warn(f'{path}: heart rate jumps {jumps.max():.0f} BPM in one second at '
-                          f'{time[jumps.argmax() + 1]:.0f}s; list any affected phases in bad_phases', stacklevel=3)
+            warnings.warn(
+                f"{path}: heart rate jumps {jumps.max():.0f} BPM in one second at "
+                f"{time[jumps.argmax() + 1]:.0f}s; list any affected phases in bad_phases",
+                stacklevel=3,
+            )
         knots = sorted({*range(0, len(time), knot_spacing), len(time) - 1})
-        model = BsplineModel(knots, time - time[0], hr, load_cache=load_cache,
-                             cache_path=path.with_suffix('.nc') if load_cache else None)
+        model = BsplineModel(
+            knots,
+            time - time[0],
+            hr,
+            load_cache=load_cache,
+            cache_path=path.with_suffix(".nc") if load_cache else None,
+        )
         return cls(session_id, model, workout, skip_phases, time[0], bad_phases)
 
     @property
@@ -96,25 +102,33 @@ class TreadmillAnalytic:
     def __post_init__(self):
         """Coordinates the model fitting and signal generation."""
         if unknown := set(self.bad_phases) - {p.name for p in self.workout.phases}:
-            raise ValueError(f'{self.session_id}: unknown bad_phases {sorted(unknown)}')
+            raise ValueError(f"{self.session_id}: unknown bad_phases {sorted(unknown)}")
         if self.knots.max() < self.workout.get_cooldown_window()[0]:
-            warnings.warn(f'{self.session_id}: spline ends at {self.knots.max()}s before cooldown; '
-                          'later metrics reflect constant extrapolation', stacklevel=2)
+            warnings.warn(
+                f"{self.session_id}: spline ends at {self.knots.max()}s before cooldown; "
+                "later metrics reflect constant extrapolation",
+                stacklevel=2,
+            )
 
         # Extract posteriors
-        samples = az.extract(self.model.trace, var_names=['mu', 'accel'])
+        samples = az.extract(self.model.trace, var_names=["mu", "accel"])
         self.post_mu = samples.mu.values.T
         self.post_accel = samples.accel.values.T
         assert self.post_mu.shape == (self.model.n_samples, self.time.shape[0])
         assert self.post_accel.shape == (self.model.n_samples, self.time.shape[0])
 
     def get_acceleration_peaks(self) -> list[tuple[WorkoutPhase, MedianHdi]]:
-        return [(phase, MedianHdi.from_samples(values)) for phase, values in self.acceleration_samples()]
+        return [
+            (phase, MedianHdi.from_samples(values))
+            for phase, values in self.acceleration_samples()
+        ]
 
     def get_first_last_punch(self) -> tuple[MedianHdi, MedianHdi]:
         """The first and last selected sprints, which are NaN when unusable."""
         peaks = {phase.name: peak for phase, peak in self.get_acceleration_peaks()}
-        sprints = [phase.name for phase in self.selected_phases if phase.intensity == 'high']
+        sprints = [
+            phase.name for phase in self.selected_phases if phase.intensity == "high"
+        ]
         missing = MedianHdi(np.nan, np.full(2, np.nan))
         return peaks.get(sprints[0], missing), peaks.get(sprints[-1], missing)
 
@@ -130,23 +144,27 @@ class TreadmillAnalytic:
         for i, phase in enumerate(self.workout.phases):
             if phase not in selected or phase.name in self.bad_phases:
                 continue
-            if phase.intensity == 'high':
+            if phase.intensity == "high":
                 prev_center, next_center = windows[i]
             elif i == 0:
                 prev_center = 0
                 next_center = windows[0][1]
             elif i == len(windows) - 1:
-                prev_center = (windows[i-1][1] + windows[i-1][0]) // 2
+                prev_center = (windows[i - 1][1] + windows[i - 1][0]) // 2
                 next_center = windows[i][1]
             else:
-                prev_center = (windows[i-1][1] + windows[i-1][0]) // 2
-                next_center = (windows[i+1][1] + windows[i+1][0]) // 2
+                prev_center = (windows[i - 1][1] + windows[i - 1][0]) // 2
+                next_center = (windows[i + 1][1] + windows[i + 1][0]) // 2
 
             left, right = np.searchsorted(self.time, [prev_center, next_center])
             if left == right or self.time[0] > windows[i][0]:
                 continue
             samples = self.post_accel[:, left:right]
-            peak_dist = samples.max(axis=1) if i == 0 or phase.intensity == 'high' else samples.min(axis=1)
+            peak_dist = (
+                samples.max(axis=1)
+                if i == 0 or phase.intensity == "high"
+                else samples.min(axis=1)
+            )
             results.append((phase, peak_dist))
             # print(prev_center, next_center, MedianHdi.from_samples(peak_dist))
 
@@ -154,7 +172,11 @@ class TreadmillAnalytic:
 
     def get_hrr60(self) -> tuple[WorkoutPhase, MedianHdi]:
         samples = self.hrr60_samples()
-        summary = MedianHdi.from_samples(samples) if samples is not None else MedianHdi(np.nan, np.full(2, np.nan))
+        summary = (
+            MedianHdi.from_samples(samples)
+            if samples is not None
+            else MedianHdi(np.nan, np.full(2, np.nan))
+        )
         return self.workout.phases[-1], summary
 
     def hrr60_samples(self):
@@ -162,9 +184,9 @@ class TreadmillAnalytic:
         the decrease in heart rate precisely 60 seconds after the final high-intensity phase ends and the cooldown begins.
         """
         # find the last peak
-        ss, se = self.workout.get_windows('high')[-1]
+        ss, se = self.workout.get_windows("high")[-1]
         s_center = (ss + se) // 2
-        cds, cde = self.workout.get_windows('cooldown')[-1]
+        cds, cde = self.workout.get_windows("cooldown")[-1]
         cd_center = (cds + cde) // 2
         assert se == cds
 
@@ -179,10 +201,15 @@ class TreadmillAnalytic:
         if self.knots.max() < cds:
             return None
         if valley_arg_dist.max() >= self.post_mu.shape[1]:
-            warnings.warn(f'{self.session_id}: insufficient recovery data for HRR60', stacklevel=2)
+            warnings.warn(
+                f"{self.session_id}: insufficient recovery data for HRR60", stacklevel=2
+            )
             return None
         row_args = np.arange(self.post_mu.shape[0])
-        return self.post_mu[row_args, peak_arg_dist] - self.post_mu[row_args, valley_arg_dist]
+        return (
+            self.post_mu[row_args, peak_arg_dist]
+            - self.post_mu[row_args, valley_arg_dist]
+        )
 
     def get_cardiac_costs(self) -> pd.DataFrame:
         """
@@ -194,15 +221,27 @@ class TreadmillAnalytic:
             if phase not in selected or phase.name in self.bad_phases:
                 continue
             if self.time[0] > phase_start or self.time[-1] < phase_end:
-                warnings.warn(f'{self.session_id}: omitting incomplete {phase.name} cardiac cost', stacklevel=2)
+                warnings.warn(
+                    f"{self.session_id}: omitting incomplete {phase.name} cardiac cost",
+                    stacklevel=2,
+                )
                 continue
             win = (self.time >= phase_start) & (self.time <= phase_end)
             # 2. Calculate the cost for every single sample (HR is in BPM, so we divide by 60)
             # This gives you a distribution of 2000 'Total Beats' values
-            cardiac_costs_dist = np.trapezoid(self.post_mu[:, win], self.time[win], axis=1) / 60
+            cardiac_costs_dist = (
+                np.trapezoid(self.post_mu[:, win], self.time[win], axis=1) / 60
+            )
             # costs.append((phase, MedianHdi.from_samples(cardiac_costs_dist)))
-            (costs.append(pd.DataFrame({"cc": cardiac_costs_dist})
-                          .assign(interval=phase.name, intensity=phase.intensity, session_id=self.session_id)))
+            (
+                costs.append(
+                    pd.DataFrame({"cc": cardiac_costs_dist}).assign(
+                        interval=phase.name,
+                        intensity=phase.intensity,
+                        session_id=self.session_id,
+                    )
+                )
+            )
         return pd.concat(costs)
 
 
@@ -211,27 +250,56 @@ class TreadmillReport:
     workout: WorkoutConfig
     sessions: list[TreadmillAnalytic]
 
+    def __post_init__(self):
+        if not self.sessions:
+            raise ValueError(f"No sessions passed to report")
+
     @classmethod
-    def load(cls, workout, session_options, directory='polar_data', load_cache=True, skip_phases=ONSET,
-             knot_spacing=KNOT_SPACING_SEC):
-        """Load every session of a workout, fitting those without a cached fit.
+    def from_folder(
+        cls,
+        workout: WorkoutConfig,
+        session_options: dict[str, any],
+        directory: str = "polar_data",
+        load_cache: bool = True,
+        skip_phases: tuple[str] = ONSET,
+        knot_spacing=KNOT_SPACING_SEC,
+    ):
+        """Load every session of a workout type, fitting those without a cached fit.
 
         session_options maps timestamps to facts that the CSV does not contain, as arguments for TreadmillAnalytic.load,
         or to None to exclude the session. Sessions without an entry are normal l3h1_4x4 runs.
         """
-        workout.phases_except(skip_phases)
-        selected = {stamp: (path, options) for stamp, (path, options) in discover_sessions(session_options, directory).items()
-                    if options.get('workout', l3h1_4x4) == workout}
-        if not selected:
-            raise ValueError(f'No sessions for {workout.name} in {directory}')
-        dates = [stamp[:10] for stamp in selected]
         sessions = []
-        for stamp, (path, options) in selected.items():
-            label = stamp[:10]
-            if dates.count(label) > 1:
-                label += ' ' + stamp[11:].replace('-', ':')
-            sessions.append(TreadmillAnalytic.load(path, label, skip_phases, **options, load_cache=load_cache,
-                                                   knot_spacing=knot_spacing))
+        for path in Path(directory).glob("*.[cC][sS][vV]"):
+            match = re.search(
+                r"^oo_dd_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$", path.stem
+            )
+            if not match:
+                print(f"cannot parse {path}. skipping ...")
+                continue
+            stamp = match.group(1)
+            stamp_dt = datetime.strptime(stamp, "%Y-%m-%d_%H-%M-%S")
+            options = session_options.get(stamp, {})
+            if options is None:
+                print(f"options = None for path={path} and stamp={stamp}. skipping ...")
+                continue
+            actual_workout = options.get("workout", l3h1_4x4)
+            if workout.name != actual_workout.name:
+                print(
+                    f"actual workout (according to options) for {path} = {actual_workout.name}. "
+                    f"Filtering for {workout.name}. skipping ..."
+                )
+                continue
+
+            analytic = TreadmillAnalytic.from_polar_file(
+                path,
+                stamp_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                skip_phases,
+                **options,
+                load_cache=load_cache,
+                knot_spacing=knot_spacing,
+            )
+            sessions.append(analytic)
         return cls(workout, sessions)
 
     @property
@@ -241,18 +309,40 @@ class TreadmillReport:
     def skipping(self, *phases: str):
         """The same fits, comparing every phase except these. Without arguments, compare the full workout."""
         self.workout.phases_except(phases)
-        return TreadmillReport(self.workout, [replace(s, skip_phases=phases) for s in self.sessions])
+        return TreadmillReport(
+            self.workout, [replace(s, skip_phases=phases) for s in self.sessions]
+        )
 
     def recovery_samples(self):
         rows = []
         for session in self.sessions:
             for phase, values in session.acceleration_samples():
-                if phase.intensity != 'cooldown':
-                    intensity = 'onset' if phase == session.workout.phases[0] else phase.intensity
-                    rows.append(pd.DataFrame({'session_id': session.session_id, 'interval': phase.name,
-                                                  'intensity': intensity, 'value': values}))
+                if phase.intensity != "cooldown":
+                    intensity = (
+                        "onset"
+                        if phase == session.workout.phases[0]
+                        else phase.intensity
+                    )
+                    rows.append(
+                        pd.DataFrame(
+                            {
+                                "session_id": session.session_id,
+                                "interval": phase.name,
+                                "intensity": intensity,
+                                "value": values,
+                            }
+                        )
+                    )
             recovery = session.hrr60_samples()
             if recovery is not None:
-                rows.append(pd.DataFrame({'session_id': session.session_id, 'interval': 'HRR60',
-                                              'intensity': 'cooldown', 'value': recovery}))
+                rows.append(
+                    pd.DataFrame(
+                        {
+                            "session_id": session.session_id,
+                            "interval": "HRR60",
+                            "intensity": "cooldown",
+                            "value": recovery,
+                        }
+                    )
+                )
         return pd.concat(rows, ignore_index=True)
