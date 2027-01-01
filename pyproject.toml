@@ -28,4 +28,12 @@ build-backend = "uv_build"
 dev = [
     "ipykernel>=7.4.0",
     "nbformat>=5.11.1",
+    "ruff>=0.17.8",
+]
+[tool.ruff]
+exclude = [
+    ".nc",
+    ".git",
+    "venv",
+
 ]
