@@ -252,7 +252,7 @@ class TreadmillReport:
 
     def __post_init__(self):
         if not self.sessions:
-            raise ValueError(f"No sessions passed to report")
+            raise ValueError("No sessions passed to report")
 
     @classmethod
     def from_folder(
