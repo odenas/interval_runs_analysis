@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.bspline_model import BsplineModel
+from interval_runs_analysis.metadata import SessionMetadata, save_metadata
 from interval_runs_analysis.sessions import (
     KNOT_SPACING_SEC,
     ONSET,
@@ -96,6 +97,19 @@ def make_report(*sessions):
     return TreadmillReport(sessions[0].workout, list(sessions))
 
 
+def make_metadata(**options):
+    """Metadata of an ordinary l3h1_4x4 session, except for the given fields."""
+    fields = {
+        "workout": l3h1_4x4,
+        "recording_offset_sec": 0,
+        "bad_phases": (),
+        "exclude": False,
+        "note": "",
+        "polar_data_path": Path(__file__),  # any file that exists
+    }
+    return SessionMetadata(**fields | options)
+
+
 class FitTestCase(unittest.TestCase):
     """Provides a temporary directory, and self.fit in place of sampling."""
 
@@ -116,6 +130,7 @@ class PolarTestCase(FitTestCase):
         self.hr = np.abs(np.arange(LENGTH) % 40 - 20) + 110.0
         self.path = self.write(self.hr)
         self.workout = l3h1_4x4
+        self.metadata_path = self.root / "metadata.json"
 
     def write(self, hr, stamp=STAMP, seconds=None, suffix=".csv"):
         path = self.root / f"oo_dd_{stamp}{suffix}"
@@ -126,7 +141,13 @@ class PolarTestCase(FitTestCase):
         path.write_text("Name\nTest\n" + rows.to_csv(index=False))
         return path
 
+    def register(self, stamp=STAMP, **options):
+        path = self.root / f"oo_dd_{stamp}.csv"
+        metadata = make_metadata(polar_data_path=path, **options)
+        save_metadata(metadata, self.metadata_path)
+
     def load(self, options=None, workout=l3h1_4x4, **kwargs):
+        self.register(**options or {})
         return TreadmillReport.from_folder(
-            workout, {STAMP: options or {}}, self.root, **kwargs
+            workout, self.root, self.metadata_path, **kwargs
         )

@@ -1,3 +1,4 @@
+import logging
 import re
 import warnings
 from dataclasses import dataclass, field, replace
@@ -9,25 +10,31 @@ import numpy as np
 import pandas as pd
 
 from .bspline_model import BsplineModel, MedianHdi
-from .workout import WorkoutConfig, WorkoutPhase, l3h1_4x4
+from .metadata import METADATA_PATH, SessionMetadata, load_metadata
+from .workout import WorkoutConfig, WorkoutPhase
+
+logger = logging.getLogger(__name__)
 
 KNOT_SPACING_SEC = 40
 ONSET = ("R1",)  # heart rate is still climbing from rest, so R1 is not a recovery
 MAX_JUMP_BPM = 15  # clean recordings change by at most 9 BPM in one second
 
 
-def read_session(
-    path: str | Path, workout: WorkoutConfig, recording_offset_sec: int = 0
-):
+def read_recording(path: str | Path):
+    """Seconds since the recording started and heart rate, unchecked and with NaN for missing readings."""
     data = pd.read_csv(path, skiprows=2, usecols=["Time", "HR (bpm)"])
     seconds = pd.to_timedelta(data["Time"]).dt.total_seconds().to_numpy()
-    hr = data["HR (bpm)"].to_numpy(dtype=float)
+    return seconds - seconds[0], data["HR (bpm)"].to_numpy(dtype=float)
+
+
+def read_session(path: str | Path, workout: WorkoutConfig, recording_offset_sec: int):
+    seconds, hr = read_recording(path)
     valid = np.flatnonzero(np.isfinite(hr))
     if len(valid) < 2 or not np.isfinite(hr[valid[0] : valid[-1] + 1]).all():
         raise ValueError(f"{path}: check missing HR readings")
     if not np.all(np.diff(seconds) == 1):
         raise ValueError(f"{path}: expected one reading per second without gaps")
-    time = seconds[valid] - seconds[0] + recording_offset_sec
+    time = seconds[valid] + recording_offset_sec
     hr = hr[valid]
     if (
         time[-1] < workout.get_cooldown_window()[0]
@@ -59,15 +66,15 @@ class TreadmillAnalytic:
         path: str | Path,
         session_id: str,
         skip_phases: tuple,
-        workout: WorkoutConfig = l3h1_4x4,
-        recording_offset_sec: int = 0,
-        bad_phases: tuple = (),
+        metadata: SessionMetadata,
         load_cache: bool = True,
         knot_spacing: int = KNOT_SPACING_SEC,
     ):
-        time, hr = read_session(path, workout, recording_offset_sec)
+        time, hr = read_session(
+            path, metadata.workout, metadata.recording_offset_sec
+        )
         jumps = np.abs(np.diff(hr))
-        if jumps.max() > MAX_JUMP_BPM and not bad_phases:
+        if jumps.max() > MAX_JUMP_BPM and not metadata.bad_phases:
             warnings.warn(
                 f"{path}: heart rate jumps {jumps.max():.0f} BPM in one second at "
                 f"{time[jumps.argmax() + 1]:.0f}s; list any affected phases in bad_phases",
@@ -81,7 +88,14 @@ class TreadmillAnalytic:
             load_cache=load_cache,
             cache_path=path.with_suffix(".nc") if load_cache else None,
         )
-        return cls(session_id, model, workout, skip_phases, time[0], bad_phases)
+        return cls(
+            session_id,
+            model,
+            metadata.workout,
+            skip_phases,
+            time[0],
+            metadata.bad_phases,
+        )
 
     @property
     def selected_phases(self):
@@ -258,36 +272,42 @@ class TreadmillReport:
     def from_folder(
         cls,
         workout: WorkoutConfig,
-        session_options: dict[str, any],
-        directory: str = "polar_data",
+        directory: str | Path = "polar_data",
+        metadata_path: str | Path = METADATA_PATH,
         load_cache: bool = True,
         skip_phases: tuple[str] = ONSET,
         knot_spacing=KNOT_SPACING_SEC,
     ):
         """Load every session of a workout type, fitting those without a cached fit.
 
-        session_options maps timestamps to facts that the CSV does not contain, as arguments for TreadmillAnalytic.load,
-        or to None to exclude the session. Sessions without an entry are normal l3h1_4x4 runs.
+        Sessions are described by the metadata file, which register_session.py writes. Those without an entry are left out.
         """
+        registered = load_metadata(metadata_path)
         sessions = []
-        for path in Path(directory).glob("*.[cC][sS][vV]"):
+        for path in sorted(Path(directory).glob("*.[cC][sS][vV]")):
             match = re.search(
                 r"^oo_dd_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$", path.stem
             )
             if not match:
-                print(f"cannot parse {path}. skipping ...")
+                logger.warning("cannot parse %s. skipping ...", path)
                 continue
             stamp = match.group(1)
             stamp_dt = datetime.strptime(stamp, "%Y-%m-%d_%H-%M-%S")
-            options = session_options.get(stamp, {})
-            if options is None:
-                print(f"options = None for path={path} and stamp={stamp}. skipping ...")
+            metadata = registered.get(path.stem)
+            if metadata is None:
+                logger.warning(
+                    "%s is not registered in %s. skipping ...", path, metadata_path
+                )
                 continue
-            actual_workout = options.get("workout", l3h1_4x4)
-            if workout.name != actual_workout.name:
-                print(
-                    f"actual workout (according to options) for {path} = {actual_workout.name}. "
-                    f"Filtering for {workout.name}. skipping ..."
+            if metadata.exclude:
+                logger.info("%s is excluded: %s. skipping ...", path, metadata.note)
+                continue
+            if workout.name != metadata.workout.name:
+                logger.info(
+                    "workout for %s = %s. Filtering for %s. skipping ...",
+                    path,
+                    metadata.workout.name,
+                    workout.name,
                 )
                 continue
 
@@ -295,7 +315,7 @@ class TreadmillReport:
                 path,
                 stamp_dt.strftime("%Y-%m-%d %H:%M:%S"),
                 skip_phases,
-                **options,
+                metadata,
                 load_cache=load_cache,
                 knot_spacing=knot_spacing,
             )

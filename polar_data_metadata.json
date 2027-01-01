@@ -1,0 +1,154 @@
+{
+  "oo_dd_2025-12-24_18-32-17": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 110,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "NA",
+    "polar_data_path": "polar_data/oo_dd_2025-12-24_18-32-17.CSV"
+  },
+  "oo_dd_2025-12-30_11-32-46": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": true,
+    "note": "Too hard to infere what happened here",
+    "polar_data_path": "polar_data/oo_dd_2025-12-30_11-32-46.CSV"
+  },
+  "oo_dd_2026-01-02_17-45-25": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": true,
+    "note": "Too hard to infere what happened here",
+    "polar_data_path": "polar_data/oo_dd_2026-01-02_17-45-25.CSV"
+  },
+  "oo_dd_2026-01-05_16-54-37": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-01-05_16-54-37.CSV"
+  },
+  "oo_dd_2026-01-07_17-13-36": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-01-07_17-13-36.CSV"
+  },
+  "oo_dd_2026-01-15_16-59-15": {
+    "workout": "xtrainer_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-01-15_16-59-15.CSV"
+  },
+  "oo_dd_2026-01-18_16-31-02": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-01-18_16-31-02.CSV"
+  },
+  "oo_dd_2026-01-29_17-17-32": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-01-29_17-17-32.CSV"
+  },
+  "oo_dd_2026-02-03_17-40-57": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-02-03_17-40-57.CSV"
+  },
+  "oo_dd_2026-02-11_17-17-27": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-02-11_17-17-27.CSV"
+  },
+  "oo_dd_2026-02-13_17-05-31": {
+    "workout": "l2h2_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-02-13_17-05-31.CSV"
+  },
+  "oo_dd_2026-03-16_16-56-12": {
+    "workout": "l2h2_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-03-16_16-56-12.CSV"
+  },
+  "oo_dd_2026-03-18_18-34-06": {
+    "workout": "l2h2_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-03-18_18-34-06.CSV"
+  },
+  "oo_dd_2026-03-30_16-56-54": {
+    "workout": "l2h2_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-03-30_16-56-54.CSV"
+  },
+  "oo_dd_2026-06-14_14-53-07": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-06-14_14-53-07.CSV"
+  },
+  "oo_dd_2026-09-11_16-36-35": {
+    "workout": "l2h2_4x4",
+    "recording_offset_sec": null,
+    "bad_phases": [],
+    "exclude": true,
+    "note": "jumps at 145s and 195s and unknown recording offset",
+    "polar_data_path": "polar_data/oo_dd_2026-09-11_16-36-35.CSV"
+  },
+  "oo_dd_2026-12-14_15-33-28": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-12-14_15-33-28.CSV"
+  },
+  "oo_dd_2026-12-18_16-52-15": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-12-18_16-52-15.CSV"
+  },
+  "oo_dd_2026-12-28_17-11-03": {
+    "workout": "l3h1_4x4",
+    "recording_offset_sec": 0,
+    "bad_phases": [],
+    "exclude": false,
+    "note": "",
+    "polar_data_path": "polar_data/oo_dd_2026-12-28_17-11-03.CSV"
+  }
+}

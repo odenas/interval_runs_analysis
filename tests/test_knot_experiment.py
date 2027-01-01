@@ -18,7 +18,6 @@ from interval_runs_analysis.knot_experiment import (
 
 from .support import (
     LENGTH,
-    STAMP,
     FitTestCase,
     PolarTestCase,
     known_session,
@@ -72,7 +71,8 @@ class VariantTests(PolarTestCase):
     def test_variants_keep_caches_apart_and_only_change_knots(self):
         self.write(140 + np.arange(LENGTH) % 7)
         cache = self.root / 'cache'
-        reports = load_variants({STAMP: {'recording_offset_sec': 110}}, (30, 60), directory=self.root, cache=cache)
+        self.register(recording_offset_sec=110)
+        reports = load_variants((30, 60), directory=self.root, cache=cache, metadata_path=self.metadata_path)
         cached = self.path.with_suffix('.nc').name
         self.assertEqual([p.name for p in self.root.glob('*.nc')], [cached])
         self.assertTrue((cache / '30s' / cached).exists())

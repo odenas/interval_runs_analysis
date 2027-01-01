@@ -4,3 +4,4 @@ __pycache__
 prior.nc
 polar_data/*.nc
 knots_experiment/*/
+__marimo__/

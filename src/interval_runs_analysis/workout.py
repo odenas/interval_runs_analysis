@@ -95,5 +95,7 @@ xtrainer_4x4 = WorkoutConfig(
     "xtrainer_4x4",
 )
 
+WORKOUTS = {workout.name: workout for workout in (l3h1_4x4, l2h2_4x4, xtrainer_4x4)}
+
 # Your current specific workout: 3 reps of (3m low, 1m high) + 2m cooldown
 standard_3x4 = l3h1_4x4

@@ -12,6 +12,7 @@ from scipy.stats import t as student_t
 
 from . import bspline_model
 from .bspline_model import MedianHdi
+from .metadata import METADATA_PATH
 from .sessions import TreadmillReport
 from .workout import l3h1_4x4
 
@@ -19,15 +20,15 @@ CURRENT = "current"
 
 
 def load_variants(
-    session_options,
     spacings=(30, 40, 60),
     workout=l3h1_4x4,
     directory="polar_data",
     cache="knots_experiment",
+    metadata_path=METADATA_PATH,
 ):
     """Reports for the current knots and for each constant spacing, which are cached apart from directory."""
     reports = {
-        CURRENT: TreadmillReport.from_folder(workout, session_options, directory)
+        CURRENT: TreadmillReport.from_folder(workout, directory, metadata_path)
     }
     for spacing in spacings:
         folder = Path(cache) / f"{spacing}s"
@@ -37,7 +38,7 @@ def load_variants(
             if not link.exists():
                 link.symlink_to(os.path.relpath(path, folder))
         reports[f"{spacing}s"] = TreadmillReport.from_folder(
-            workout, session_options, folder, knot_spacing=spacing
+            workout, folder, metadata_path, knot_spacing=spacing
         )
     return reports
 
