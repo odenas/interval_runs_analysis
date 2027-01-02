@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from interval_runs_analysis.bspline_model import MedianHdi
-from interval_runs_analysis.charts import CardiacCostCharts
+from interval_runs_analysis.charts import CardiacCostCharts, recording_chart
 from interval_runs_analysis.workout import l3h1_4x4
 
 from .support import LENGTH, make_report, make_session
@@ -57,3 +57,16 @@ class CardiacCostTests(unittest.TestCase):
         self.assertEqual(baseline.z[1, -1], 0)
         self.assertAlmostEqual(median.z[0, 0], 100 * (101.5 / 106.5 - 1))
         self.assertAlmostEqual(average.z[0, 0], 101.5)
+
+
+class RecordingChartTests(unittest.TestCase):
+    def test_readings_are_shifted_and_jumps_marked(self):
+        hr = np.full(100, 120.)
+        hr[40:] += 30
+        hr[60] = np.nan
+        fig = recording_chart(np.arange(100), hr, l3h1_4x4, 10, ('S1',))
+        readings, jumps = fig.data
+        self.assertEqual((readings.x[0], list(jumps.x)), (10, [50]))
+        shaded = {(shape.x0, shape.x1): shape.fillcolor for shape in fig.layout.shapes}
+        self.assertEqual(shaded[180, 240], '#64748b')
+        self.assertNotEqual(shaded[420, 480], '#64748b')

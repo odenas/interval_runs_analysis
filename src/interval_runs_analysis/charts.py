@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from .bspline_model import MedianHdi
+from .sessions import MAX_JUMP_BPM
 
 PHASE_COLORS = {'low': ['#153e77', '#2169af', '#1596ba', '#087e81'],
                 'high': ['#992d13', '#d85423', '#ec8821', '#b76a05'], 'cooldown': ['#232933'], 'onset': ['#7763ab']}
@@ -13,6 +14,36 @@ PHASE_COLORS = {'low': ['#153e77', '#2169af', '#1596ba', '#087e81'],
 def _phase_color(intensity, i):
     colors = PHASE_COLORS[intensity]
     return colors[i % len(colors)]
+
+
+def _mark_phases(fig, workout, phases):
+    """Shade the sprints and cooldown, and in gray whatever is not in phases."""
+    for phase, (start, end) in workout.iter_phases():
+        if phase not in phases:
+            fig.add_vrect(x0=start, x1=end, fillcolor='#64748b', opacity=.16, line_width=0, layer='below')
+        elif phase.intensity != 'low':
+            color = '#e08b32' if phase.intensity == 'high' else '#299c85'
+            fig.add_vrect(x0=start, x1=end, fillcolor=color, opacity=.10, line_width=0, layer='below')
+        label = f'{phase.name} · onset' if phase == workout.phases[0] else phase.name
+        fig.add_annotation(x=(start + end) / 2, y=1, xref='x', yref='paper', text=label,
+                           showarrow=False, yanchor='bottom', font={'color': '#485565'})
+    fig.update_xaxes(tickvals=[start for _, (start, _) in workout.iter_phases()] + [workout.total_duration])
+
+
+def recording_chart(seconds, hr, workout, recording_offset_sec, bad_phases):
+    """Readings of a recording that is not fitted yet, against the phases of a workout that may not match it."""
+    time = seconds + recording_offset_sec
+    jumps = np.flatnonzero(np.abs(np.diff(hr)) > MAX_JUMP_BPM) + 1
+    fig = go.Figure([
+        go.Scatter(x=time, y=hr, mode='lines+markers', name='Heart rate',
+                   line={'color': 'rgba(43, 137, 180, 1)', 'width': 1}, marker={'size': 3}),
+        go.Scatter(x=time[jumps], y=hr[jumps], mode='markers', name=f'Jump over {MAX_JUMP_BPM} BPM',
+                   marker={'color': '#992d13', 'size': 11, 'symbol': 'x'})])
+    _mark_phases(fig, workout, [phase for phase in workout.phases if phase.name not in bad_phases])
+    fig.update_layout(height=480, template='plotly_white', hovermode='x unified', showlegend=True,
+                      legend={'orientation': 'h', 'y': -.2}, xaxis_title='Workout time (seconds)',
+                      yaxis_title='Heart rate (BPM)')
+    return fig
 
 
 def _sorted_sessions(report):
@@ -99,7 +130,8 @@ class SessionCharts:
         # fig.update_yaxes(range=[60, 200], row=1, col=1) # Standard HR range
         # fig.update_yaxes(range=[-1, 3], row=2, col=1)   # Standard Accel range
 
-        self._mark_phases(fig)
+        _mark_phases(fig, self.workout, self.phases)
+        fig.add_hline(y=0, row=2, col=1, line_width=1, line_dash='dot', line_color='#64748b')
         return fig
 
     def _add_session(self, fig, session, visible):
@@ -142,19 +174,6 @@ class SessionCharts:
                  'args': [{'visible': [shown is session for shown in self.sessions for _ in range(traces_per_session)]},
                           {'title': f'Session Analysis: {session.session_id}'}]}
                 for session in self.sessions]
-
-    def _mark_phases(self, fig):
-        for phase, (start, end) in self.workout.iter_phases():
-            if phase not in self.phases:
-                fig.add_vrect(x0=start, x1=end, fillcolor='#64748b', opacity=.16, line_width=0, layer='below')
-            elif phase.intensity != 'low':
-                color = '#e08b32' if phase.intensity == 'high' else '#299c85'
-                fig.add_vrect(x0=start, x1=end, fillcolor=color, opacity=.10, line_width=0, layer='below')
-            label = f'{phase.name} · onset' if phase == self.workout.phases[0] else phase.name
-            fig.add_annotation(x=(start + end) / 2, y=1, xref='x', yref='paper', text=label,
-                               showarrow=False, yanchor='bottom', font={'color': '#485565'})
-        fig.add_hline(y=0, row=2, col=1, line_width=1, line_dash='dot', line_color='#64748b')
-        fig.update_xaxes(tickvals=[start for _, (start, _) in self.workout.iter_phases()] + [self.workout.total_duration])
 
 
 class ResponseCharts:

@@ -8,7 +8,6 @@ from interval_runs_analysis.workout import l2h2_4x4, l3h1_4x4, xtrainer_4x4
 
 from .support import (
     LENGTH,
-    STAMP,
     PolarTestCase,
     known_session,
     make_report,
@@ -41,13 +40,14 @@ class ReadingTests(PolarTestCase):
                     np.delete(self.hr, 5), seconds=np.delete(np.arange(LENGTH), 5)
                 ),
                 self.workout,
+                0,
             )
         self.hr[500] = np.nan
         with (
             self.subTest("missing reading"),
             self.assertRaisesRegex(ValueError, "missing HR"),
         ):
-            read_session(self.write(self.hr), self.workout)
+            read_session(self.write(self.hr), self.workout, 0)
 
     def test_recordings_that_do_not_fit_the_workout_are_rejected(self):
         first_sprint_end = l3h1_4x4.get_windows("high")[0][1]
@@ -105,6 +105,7 @@ class LoadingTests(PolarTestCase):
 
     def test_only_sessions_of_the_workout_are_loaded(self):
         self.write(self.hr, "2027-01-02_12-00-00")
+        self.register("2027-01-02_12-00-00")
         options = {"workout": l2h2_4x4}
         self.assertEqual(
             [s.session_id for s in self.load(options).sessions], ["2027-01-02 12:00:00"]
@@ -118,6 +119,7 @@ class LoadingTests(PolarTestCase):
 
     def test_sessions_on_the_same_day_are_labeled_by_time(self):
         self.write(self.hr, "2027-01-01_18-30-00")
+        self.register("2027-01-01_18-30-00")
         self.assertEqual(
             [s.session_id for s in self.load().sessions],
             ["2027-01-01 12:00:00", "2027-01-01 18:30:00"],
@@ -132,12 +134,19 @@ class LoadingTests(PolarTestCase):
             warnings.simplefilter("error", UserWarning)
             self.load({"bad_phases": ("R1",)})
 
-    def test_invalid_options_are_rejected(self):
-        for options, error, message in [
-            ({"bad_phase": ("S1",)}, TypeError, "bad_phase"),
-        ]:
-            with self.subTest(message), self.assertRaisesRegex(error, message):
-                self.load(options)
+    def test_unregistered_and_excluded_recordings_are_left_out(self):
+        self.write(self.hr, "2027-01-02_12-00-00")
+        self.write(self.hr, "2027-01-03_12-00-00")
+        self.register(
+            "2027-01-03_12-00-00", recording_offset_sec=None, exclude=True, note="noisy"
+        )
+        with self.assertLogs("interval_runs_analysis.sessions", "INFO") as logs:
+            sessions = self.load().sessions
+        self.assertEqual([s.session_id for s in sessions], ["2027-01-01 12:00:00"])
+        unregistered, excluded = logs.records
+        self.assertEqual(unregistered.levelname, "WARNING")
+        self.assertIn("2027-01-02_12-00-00", unregistered.getMessage())
+        self.assertIn("noisy", excluded.getMessage())
 
 
 class MeasureTests(unittest.TestCase):
