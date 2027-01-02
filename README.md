@@ -16,12 +16,12 @@ The time-series sample contains roughly four peaks, which correspond to the high
 ## Adding a new run
 
 1. Download the CSV from Polar into `polar_data`. Keep the file name: the date and time at the end identify the session, and files with other names are skipped.
-2. Check that `save_sessions_to_metadata = False` in `register_session.py`, then run `uv run marimo edit register_session.py`. Edit the `SessionMetadata` values, starting with `polar_data_path`, until the plot looks right.
+2. Check that `save_sessions_to_metadata = False` in `notebooks/register_session.py`, then run `make register_session`. Edit the `SessionMetadata` values, starting with `polar_data_path`, until the plot looks right.
 3. Set `save_sessions_to_metadata = True` to save. This adds the entry to `polar_data_metadata.json`, or replaces the existing one. While it is `True`, every run of the notebook saves, including when it is opened, so set it back to `False` afterwards.
-4. Run `work.ipynb`. The new recording is fitted once and cached next to the CSV as `.nc`, which git ignores.
+4. Run `make analyse`, which opens `notebooks/work.ipynb`, and run all cells. The new recording is fitted once and cached next to the CSV as `.nc`, which git ignores.
 5. Look for a warning about heart rate jumps under the first cell. Then pick the new date in the first plot, and check that the curve follows the readings and that heart rate rises in the shaded sprints.
 6. If something is wrong, correct the entry in `polar_data_metadata.json` and rerun `work.ipynb` from the top. This doesn't refit anything.
-7. Commit the CSV, `polar_data_metadata.json` and `work.ipynb`.
+7. Commit the CSV, `polar_data_metadata.json` and `notebooks/work.ipynb`.
 
 Every run needs an entry with all of these fields; nothing is assumed. A recording without one is left out with a warning. Entries are keyed by the file name without its extension, such as `oo_dd_2026-12-28_17-11-03`.
 
